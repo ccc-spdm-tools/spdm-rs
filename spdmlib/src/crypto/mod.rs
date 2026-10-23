@@ -82,6 +82,9 @@ fn check_leaf_pqc_algorithm(
 
 /// Check leaf certificate validity per DSP0274 Table 42.
 ///
+/// For SPDM 1.4, peer chain verification additionally checks the Table 48
+/// mandatory fields of every certificate (`validate_spdm14_certificate_chain_fields`).
+///
 /// Validates:
 /// - Basic Constraints: if present, cA MUST be FALSE (DSP0274 Table 42 /
 ///   RFC 5280 §4.2.1.9 — absence is permitted and implies cA=FALSE), and
