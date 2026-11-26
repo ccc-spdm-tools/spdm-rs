@@ -387,14 +387,36 @@ impl SpdmContext {
             warn!("No trust anchor provisioned - cert chain authority not verified\n");
         }
 
-        if crypto::cert_operation::verify_cert_chain(
-            full_chain.as_deref().unwrap_or(certs),
-            asym_sel,
-            pqc_sel,
-            self.negotiate_info.base_hash_sel,
-        )
-        .is_err()
-        {
+        // From SPDM 1.2 the leaf key must match the peer's negotiated
+        // algorithm; issuer signatures need not use that algorithm or hash.
+        let verification = if self.negotiate_info.spdm_version_sel >= SpdmVersion::SpdmVersion12 {
+            spdm_x509::x509::spdm_validator::validate_spdm_certificate_chain_algorithms(
+                certs,
+                asym_sel.bits(),
+                pqc_sel.bits(),
+            )
+            .map_err(|e| {
+                error!(
+                    "Peer leaf key does not match the negotiated algorithm: {:?}\n",
+                    e
+                );
+                SPDM_STATUS_INVALID_CERT
+            })?;
+            crypto::cert_operation::verify_cert_chain(
+                full_chain.as_deref().unwrap_or(certs),
+                SpdmBaseAsymAlgo::empty(),
+                SpdmPqcAsymAlgo::empty(),
+                SpdmBaseHashAlgo::empty(),
+            )
+        } else {
+            crypto::cert_operation::verify_cert_chain(
+                full_chain.as_deref().unwrap_or(certs),
+                asym_sel,
+                pqc_sel,
+                self.negotiate_info.base_hash_sel,
+            )
+        };
+        if verification.is_err() {
             error!("cert_chain verification - fail!\n");
             return Err(SPDM_STATUS_INVALID_CERT);
         }
