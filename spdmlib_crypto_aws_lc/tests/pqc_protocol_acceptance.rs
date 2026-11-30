@@ -310,11 +310,20 @@ fn signed_rsa_pss_certificate_and_parameter_validation_with_aws_lc() {
         ));
     }
 
-    // Confirm SignatureAlgorithm::from_oid_with_params also rejects non-absent ML-DSA params.
+    // ML-DSA accepts absent or NULL params and rejects any other value.
     let null_param = Any::null();
-    for mldsa_oid in [oids::ML_DSA_44, oids::ML_DSA_65, oids::ML_DSA_87] {
+    let bad_param = Any::new(Tag::Sequence, &[][..]).unwrap();
+    for (mldsa_oid, expected) in [
+        (oids::ML_DSA_44, SignatureAlgorithm::MlDsa44),
+        (oids::ML_DSA_65, SignatureAlgorithm::MlDsa65),
+        (oids::ML_DSA_87, SignatureAlgorithm::MlDsa87),
+    ] {
+        assert_eq!(
+            SignatureAlgorithm::from_oid_with_params(&mldsa_oid, None, Some(&null_param)).ok(),
+            Some(expected)
+        );
         assert!(matches!(
-            SignatureAlgorithm::from_oid_with_params(&mldsa_oid, None, Some(&null_param)),
+            SignatureAlgorithm::from_oid_with_params(&mldsa_oid, None, Some(&bad_param)),
             Err(Error::AlgorithmError(AlgorithmError::InvalidParameters(_)))
         ));
     }
