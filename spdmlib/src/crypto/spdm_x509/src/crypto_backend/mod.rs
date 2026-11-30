@@ -107,9 +107,11 @@ impl SignatureAlgorithm {
 
         match *sig_oid {
             ECDSA_WITH_SHA256 => {
-                // RFC 5758 §3.2: ECDSA signature AlgorithmIdentifier parameters MUST be absent.
-                if params.is_some() {
-                    return Err(invalid_params("ECDSA-SHA256 parameters must be absent"));
+                // RFC 5758 §3.2 says absent, but deployed device certificates encode NULL.
+                if !is_absent_or_null(params) {
+                    return Err(invalid_params(
+                        "ECDSA-SHA256 parameters must be NULL or absent",
+                    ));
                 }
                 match curve_oid {
                     Some(&SECP256R1) => Ok(SignatureAlgorithm::EcdsaP256Sha256),
@@ -124,9 +126,11 @@ impl SignatureAlgorithm {
                 }
             }
             ECDSA_WITH_SHA384 => {
-                // RFC 5758 §3.2: ECDSA signature AlgorithmIdentifier parameters MUST be absent.
-                if params.is_some() {
-                    return Err(invalid_params("ECDSA-SHA384 parameters must be absent"));
+                // RFC 5758 §3.2 says absent, but deployed device certificates encode NULL.
+                if !is_absent_or_null(params) {
+                    return Err(invalid_params(
+                        "ECDSA-SHA384 parameters must be NULL or absent",
+                    ));
                 }
                 match curve_oid {
                     Some(&SECP256R1) => Ok(SignatureAlgorithm::EcdsaP256Sha384),
@@ -814,10 +818,8 @@ mod tests {
         let bad_param = der::Any::new(der::Tag::Sequence, &[][..]).unwrap();
         let p256 = ObjectIdentifier::new_unwrap("1.2.840.10045.3.1.7");
 
-        // ECDSA, Ed25519, ML-DSA MUST reject any parameters (including NULL).
+        // Ed25519 and ML-DSA MUST reject any parameters (including NULL).
         for (oid_str, curve) in [
-            ("1.2.840.10045.4.3.2", Some(&p256)),
-            ("1.2.840.10045.4.3.3", Some(&p256)),
             ("1.3.101.112", None),
             ("2.16.840.1.101.3.4.3.17", None),
             ("2.16.840.1.101.3.4.3.18", None),
@@ -837,19 +839,23 @@ mod tests {
             );
         }
 
-        // RSA PKCS#1 v1.5 accepts absent or NULL params, rejects non-NULL params.
-        for oid_str in [
-            "1.2.840.113549.1.1.11",
-            "1.2.840.113549.1.1.12",
-            "1.2.840.113549.1.1.13",
+        // ECDSA and RSA PKCS#1 v1.5 accept absent or NULL params, reject non-NULL params.
+        for (oid_str, curve) in [
+            ("1.2.840.10045.4.3.2", Some(&p256)),
+            ("1.2.840.10045.4.3.3", Some(&p256)),
+            ("1.2.840.113549.1.1.11", None),
+            ("1.2.840.113549.1.1.12", None),
+            ("1.2.840.113549.1.1.13", None),
         ] {
             let oid = ObjectIdentifier::new_unwrap(oid_str);
-            assert!(SignatureAlgorithm::from_oid_with_params(&oid, None, None).is_ok());
+            assert!(SignatureAlgorithm::from_oid_with_params(&oid, curve, None).is_ok());
             assert!(
-                SignatureAlgorithm::from_oid_with_params(&oid, None, Some(&null_param)).is_ok()
+                SignatureAlgorithm::from_oid_with_params(&oid, curve, Some(&null_param)).is_ok(),
+                "{} must accept NULL params",
+                oid_str
             );
             assert!(
-                SignatureAlgorithm::from_oid_with_params(&oid, None, Some(&bad_param)).is_err(),
+                SignatureAlgorithm::from_oid_with_params(&oid, curve, Some(&bad_param)).is_err(),
                 "{} must reject non-NULL params",
                 oid_str
             );
