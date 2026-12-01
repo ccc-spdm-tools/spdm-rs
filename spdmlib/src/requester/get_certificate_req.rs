@@ -253,7 +253,7 @@ impl RequesterContext {
             return Err(SPDM_STATUS_INVALID_CERT);
         }
 
-        let result = self.verify_spdm_certificate_chain();
+        let result = self.common.verify_peer_certificate_chain(slot_id, false);
         if result.is_ok() {
             self.common.peer_info.peer_cert_chain[slot_id as usize] =
                 self.common.peer_info.peer_cert_chain_temp.take();
@@ -262,7 +262,8 @@ impl RequesterContext {
         result
     }
 
+    /// Verify the chain in `peer_cert_chain_temp` as the chain of slot 0.
     pub fn verify_spdm_certificate_chain(&mut self) -> SpdmResult {
-        self.common.verify_peer_certificate_chain(false)
+        self.common.verify_peer_certificate_chain(0, false)
     }
 }

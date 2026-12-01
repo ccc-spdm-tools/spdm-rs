@@ -203,10 +203,50 @@ impl SpdmContext {
         self.negotiate_info.base_hash_sel.get_size()
     }
 
+    /// The certificate model of the peer's certificate slot `slot_id`.
+    ///
+    /// With a multi-key connection each slot has its own model, reported in
+    /// DIGESTS. Otherwise a Responder uses the AliasCert model when it sets
+    /// ALIAS_CERT_CAP and the DeviceCert model when not, and a Requester uses
+    /// the DeviceCert model.
+    pub(crate) fn peer_cert_model(
+        &self,
+        slot_id: u8,
+        is_requester_cert: bool,
+    ) -> SpdmCertificateModelType {
+        let multi_key = if is_requester_cert {
+            self.negotiate_info.multi_key_conn_req
+        } else {
+            self.negotiate_info.multi_key_conn_rsp
+        };
+        if multi_key {
+            self.peer_info
+                .peer_cert_info
+                .get(slot_id as usize)
+                .copied()
+                .flatten()
+                .unwrap_or(SpdmCertificateModelType::SpdmCertModelTypeNone)
+        } else if !is_requester_cert
+            && self
+                .negotiate_info
+                .rsp_capabilities_sel
+                .contains(SpdmResponseCapabilityFlags::ALIAS_CERT_CAP)
+        {
+            SpdmCertificateModelType::SpdmCertModelTypeAliasCert
+        } else {
+            SpdmCertificateModelType::SpdmCertModelTypeDeviceCert
+        }
+    }
+
     /// Verify `peer_info.peer_cert_chain_temp`, the certificate chain the peer
-    /// returned for GET_CERTIFICATE (`is_requester_cert == false`) or for the
-    /// encapsulated GET_CERTIFICATE (`is_requester_cert == true`).
-    pub(crate) fn verify_peer_certificate_chain(&self, is_requester_cert: bool) -> SpdmResult {
+    /// returned for slot `slot_id` in GET_CERTIFICATE (`is_requester_cert ==
+    /// false`) or in the encapsulated GET_CERTIFICATE (`is_requester_cert ==
+    /// true`).
+    pub(crate) fn verify_peer_certificate_chain(
+        &self,
+        slot_id: u8,
+        is_requester_cert: bool,
+    ) -> SpdmResult {
         let peer_cert_chain = self
             .peer_info
             .peer_cert_chain_temp
@@ -323,11 +363,12 @@ impl SpdmContext {
         info!("integrity of cert_chain is verified!\n");
 
         let (leaf_begin, leaf_end) = crypto::cert_operation::get_cert_from_cert_chain(certs, -1)?;
-        let is_alias_cert = !is_requester_cert
-            && self
-                .negotiate_info
-                .rsp_capabilities_sel
-                .contains(SpdmResponseCapabilityFlags::ALIAS_CERT_CAP);
+        let model = self.peer_cert_model(slot_id, is_requester_cert);
+        let is_alias_cert = model == SpdmCertificateModelType::SpdmCertModelTypeAliasCert;
+        if crypto::check_chain_hardware_identity(certs, model).is_err() {
+            error!("Hardware Identity verification - fail!\n");
+            return Err(SPDM_STATUS_INVALID_CERT);
+        }
         if crypto::check_leaf_certificate(
             &certs[leaf_begin..leaf_end],
             is_alias_cert,

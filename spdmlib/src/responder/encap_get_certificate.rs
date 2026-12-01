@@ -174,6 +174,7 @@ impl ResponderContext {
     }
 
     pub fn verify_spdm_certificate_chain(&mut self) -> SpdmResult {
-        self.common.verify_peer_certificate_chain(true)
+        self.common
+            .verify_peer_certificate_chain(self.common.encap_context.req_slot_id, true)
     }
 }
