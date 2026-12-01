@@ -164,6 +164,29 @@ pub fn check_leaf_certificate(
     Ok(())
 }
 
+/// Check the Hardware Identity rules of a root-to-leaf DER chain for the
+/// certificate model of its slot (DSP0274 §7.2.1.1 and §10.9.2.2.1).
+///
+/// `SpdmCertModelTypeNone` applies no model rule.
+pub fn check_chain_hardware_identity(
+    cert_chain: &[u8],
+    model: crate::protocol::SpdmCertificateModelType,
+) -> SpdmResult {
+    use crate::protocol::SpdmCertificateModelType;
+    use spdm_x509::x509::spdm_validator::{validate_chain_hardware_identity, SpdmCertificateModel};
+
+    let model = match model {
+        SpdmCertificateModelType::SpdmCertModelTypeDeviceCert => SpdmCertificateModel::DeviceCert,
+        SpdmCertificateModelType::SpdmCertModelTypeAliasCert => SpdmCertificateModel::AliasCert,
+        SpdmCertificateModelType::SpdmCertModelTypeGenericCert => SpdmCertificateModel::GenericCert,
+        _ => return Ok(()),
+    };
+    validate_chain_hardware_identity(cert_chain, model).map_err(|e| {
+        log::error!("Certificate chain Hardware Identity check failed: {:?}", e);
+        SPDM_STATUS_INVALID_CERT
+    })
+}
+
 static CRYPTO_HASH: OnceCell<SpdmHash> = OnceCell::uninit();
 static CRYPTO_HMAC: OnceCell<SpdmHmac> = OnceCell::uninit();
 static CRYPTO_AEAD: OnceCell<SpdmAead> = OnceCell::uninit();

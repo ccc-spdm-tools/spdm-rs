@@ -300,10 +300,11 @@ impl<B: crate::crypto_backend::CryptoBackend> SpdmValidator<B> {
 
     /// Validate Hardware Identity OID (1.3.6.1.4.1.412.274.2)
     ///
-    /// # Validation Rules (DSP0274 Section 10.6.1.4)
-    /// - **DeviceCert**: Hardware Identity OID MUST be present in SPDM extension
+    /// # Validation Rules (DSP0274 §7.2.1.1 and §10.9.2.2.1)
+    /// - **DeviceCert**: Hardware Identity OID is RECOMMENDED (not mandatory)
     /// - **AliasCert**: Hardware Identity OID MUST NOT be present
     /// - **GenericCert**: No specific requirement
+    /// - The Hardware Identity entry MUST NOT include a definition value.
     ///
     /// # Arguments
     /// - `cert`: The certificate to validate
@@ -571,52 +572,97 @@ pub fn validate_spdm_extension(cert: &Certificate) -> Result<()> {
     let Some(spdm_ext) = find_extension(cert, &oids::SPDM_EXTENSION) else {
         return Ok(());
     };
-    parse_spdm_extension(spdm_ext).map(|_| ())
+    spdm_extension_oids(spdm_ext).map(|_| ())
+}
+
+/// Parse the SPDM extension and return its OIDs, rejecting a Hardware
+/// Identity entry that carries a definition value (DSP0274 §10.9.2.2.1).
+fn spdm_extension_oids(ext: &Extension) -> Result<alloc::vec::Vec<ObjectIdentifier>> {
+    let mut oids_out = alloc::vec::Vec::new();
+    for (oid, has_definition) in parse_spdm_extension(ext)? {
+        if oid == oids::HARDWARE_IDENTITY && has_definition {
+            return Err(Error::ExtensionError(ExtensionError::InvalidValue(
+                alloc::string::String::from(
+                    "Hardware Identity OID must not include a definition value",
+                ),
+            )));
+        }
+        oids_out.push(oid);
+    }
+    Ok(oids_out)
 }
 
 /// Validate the SPDM Hardware Identity OID rules for a certificate model
-/// (DSP0274 Section 10.6.1.4), without requiring a crypto backend.
+/// (DSP0274 §7.2.1.1 and §10.9.2.2.1), without requiring a crypto backend.
 ///
-/// - **DeviceCert**: the SPDM extension with the Hardware Identity OID MUST be present.
-/// - **AliasCert**: the Hardware Identity OID MUST NOT be present.
-/// - **GenericCert**: no requirement.
+/// - Any present SPDM extension MUST satisfy [`validate_spdm_extension`].
+/// - **DeviceCert**: Hardware Identity is RECOMMENDED (not mandatory); absence
+///   is accepted.
+/// - **AliasCert**: Hardware Identity OID MUST NOT be present.
+/// - **GenericCert**: no Hardware Identity presence requirement.
 pub fn validate_hardware_identity(cert: &Certificate, model: SpdmCertificateModel) -> Result<()> {
-    let spdm_ext = match find_extension(cert, &oids::SPDM_EXTENSION) {
-        Some(ext) => ext,
-        None => {
-            if model == SpdmCertificateModel::DeviceCert {
-                return Err(Error::ExtensionError(
-                    ExtensionError::MissingRequiredExtension(alloc::string::String::from(
-                        "DeviceCert requires SPDM extension with Hardware Identity",
-                    )),
-                ));
-            }
-            return Ok(());
-        }
+    let Some(spdm_ext) = find_extension(cert, &oids::SPDM_EXTENSION) else {
+        return Ok(());
     };
-
-    let has_hw_identity = parse_spdm_extension(spdm_ext)?
+    let has_hw_identity = spdm_extension_oids(spdm_ext)?
         .iter()
-        .any(|(oid, _)| *oid == oids::HARDWARE_IDENTITY);
+        .any(|oid| oid == &oids::HARDWARE_IDENTITY);
 
-    match model {
-        SpdmCertificateModel::DeviceCert => {
-            if !has_hw_identity {
-                return Err(Error::ExtensionError(
-                    ExtensionError::MissingRequiredExtension(alloc::string::String::from(
-                        "DeviceCert MUST contain Hardware Identity OID",
-                    )),
-                ));
-            }
-        }
-        SpdmCertificateModel::AliasCert => {
-            if has_hw_identity {
+    if model == SpdmCertificateModel::AliasCert && has_hw_identity {
+        return Err(Error::ExtensionError(ExtensionError::InvalidValue(
+            alloc::string::String::from("AliasCert MUST NOT contain Hardware Identity OID"),
+        )));
+    }
+
+    Ok(())
+}
+
+/// Validate the Hardware Identity rules across a root-to-leaf DER chain
+/// (DSP0274 §7.2.1.1 and §10.9.2.2.1).
+///
+/// - Every SPDM extension MUST satisfy [`validate_spdm_extension`].
+/// - For `AliasCert`:
+///   - The leaf certificate MUST NOT contain the Hardware Identity OID.
+///   - Once a DeviceCert CA in the chain asserts Hardware Identity, no
+///     subordinate certificate below it (alias intermediate CA or alias leaf)
+///     may assert Hardware Identity.
+pub fn validate_chain_hardware_identity(
+    cert_chain: &[u8],
+    model: SpdmCertificateModel,
+) -> Result<()> {
+    let certificates = super::chain::parse_concatenated_certificates(cert_chain)?;
+    if certificates.is_empty() {
+        return Err(Error::ChainError(crate::error::ChainError::EmptyChain));
+    }
+
+    let mut seen_device_ca_hw_id = false;
+    let last_idx = certificates.len() - 1;
+
+    for (idx, cert) in certificates.iter().enumerate() {
+        let Some(spdm_ext) = find_extension(cert, &oids::SPDM_EXTENSION) else {
+            continue;
+        };
+        let has_hw_identity = spdm_extension_oids(spdm_ext)?
+            .iter()
+            .any(|oid| oid == &oids::HARDWARE_IDENTITY);
+
+        if model == SpdmCertificateModel::AliasCert && has_hw_identity {
+            if idx == last_idx {
                 return Err(Error::ExtensionError(ExtensionError::InvalidValue(
-                    alloc::string::String::from("AliasCert MUST NOT contain Hardware Identity OID"),
+                    alloc::string::String::from(
+                        "AliasCert leaf MUST NOT contain Hardware Identity OID",
+                    ),
                 )));
             }
+            if seen_device_ca_hw_id {
+                return Err(Error::ExtensionError(ExtensionError::InvalidValue(
+                    alloc::string::String::from(
+                        "AliasCert subordinate certificate MUST NOT contain Hardware Identity OID",
+                    ),
+                )));
+            }
+            seen_device_ca_hw_id = true;
         }
-        SpdmCertificateModel::GenericCert => {}
     }
 
     Ok(())
@@ -961,11 +1007,75 @@ mod tests {
     }
 
     #[test]
-    fn test_hw_identity_device_cert_without_spdm_ext_rejected() {
+    fn test_hw_identity_forbids_definition_bytes() {
+        let mut cert = load_cert(&test_key_path("ecp256/end_responder.cert.der"));
+        // SEQUENCE { SEQUENCE { HARDWARE_IDENTITY, NULL } }
+        let hw_id_with_null = [
+            0x30, 0x10, 0x30, 0x0e, 0x06, 0x0a, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x83, 0x1c, 0x82,
+            0x12, 0x02, 0x05, 0x00,
+        ];
+        set_spdm_extension(&mut cert, false, &hw_id_with_null);
+
+        assert!(matches!(
+            validate_spdm_extension(&cert),
+            Err(Error::ExtensionError(ExtensionError::InvalidValue(_)))
+        ));
+        assert!(matches!(
+            validate_hardware_identity(&cert, SpdmCertificateModel::DeviceCert),
+            Err(Error::ExtensionError(ExtensionError::InvalidValue(_)))
+        ));
+    }
+
+    #[test]
+    fn test_hw_identity_device_cert_without_spdm_ext_passes_per_dsp0274() {
+        // DSP0274 §7.2.1.1 / §10.9.2.2.1 recommends (does not mandate) HW Identity on DeviceCert.
         let cert = load_cert(&test_key_path("ecp256/ca.cert.der"));
         let validator = SpdmValidator::new();
         let result = validator.validate_hardware_identity(&cert, SpdmCertificateModel::DeviceCert);
-        assert!(result.is_err(), "DeviceCert without SPDM ext should fail");
+        assert!(
+            result.is_ok(),
+            "DeviceCert without SPDM extension must be accepted: {:?}",
+            result.err()
+        );
+    }
+
+    #[test]
+    fn test_chain_hw_identity_alias_placement_rules() {
+        let ca = load_cert(&test_key_path("ecp256/ca.cert.der"));
+        let inter = load_cert(&test_key_path("ecp256/inter.cert.der"));
+        let device_ca = load_cert(&test_key_path(
+            "ecp256/end_responder_alias_cert_partial_set.cert.der",
+        ));
+        let alias_leaf = load_cert(&test_key_path("ecp256/end_responder_alias.cert.der"));
+        let device_leaf = load_cert(&test_key_path("ecp256/end_responder.cert.der"));
+
+        let encode_chain = |certs: &[&Certificate]| -> alloc::vec::Vec<u8> {
+            let mut out = alloc::vec::Vec::new();
+            for c in certs {
+                out.extend_from_slice(&c.to_der().unwrap());
+            }
+            out
+        };
+
+        // Valid alias chain: DeviceCert CA carries HW_ID, alias leaf does not.
+        let valid_alias = encode_chain(&[&ca, &inter, &device_ca, &alias_leaf]);
+        assert!(
+            validate_chain_hardware_identity(&valid_alias, SpdmCertificateModel::AliasCert).is_ok()
+        );
+
+        // Alias leaf carrying HW_ID must be rejected.
+        let bad_alias_leaf = encode_chain(&[&ca, &inter, &device_ca, &device_leaf]);
+        assert!(matches!(
+            validate_chain_hardware_identity(&bad_alias_leaf, SpdmCertificateModel::AliasCert),
+            Err(Error::ExtensionError(ExtensionError::InvalidValue(_)))
+        ));
+
+        // Alias intermediate CA carrying HW_ID below a DeviceCert CA must be rejected.
+        let bad_alias_sub_ca = encode_chain(&[&ca, &inter, &device_ca, &device_ca, &alias_leaf]);
+        assert!(matches!(
+            validate_chain_hardware_identity(&bad_alias_sub_ca, SpdmCertificateModel::AliasCert),
+            Err(Error::ExtensionError(ExtensionError::InvalidValue(_)))
+        ));
     }
 
     // ── validate_basic_constraints_spdm ──
