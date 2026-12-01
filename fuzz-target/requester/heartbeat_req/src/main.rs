@@ -52,6 +52,7 @@ async fn fuzz_send_receive_spdm_heartbeat(fuzzdata: Arc<Vec<u8>>) {
 fn main() {
     #[cfg(all(feature = "fuzzlogfile", feature = "fuzz"))]
     fuzzlib::init_file_logger();
+    spdmlib::time::register(fuzzlib::time::SPDM_TIME_IMPL.clone());
     #[cfg(not(feature = "fuzz"))]
     {
         let args: Vec<String> = std::env::args().collect();
