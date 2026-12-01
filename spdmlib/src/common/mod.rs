@@ -25,12 +25,16 @@ pub use spdm_codec::SpdmCodec;
 use crate::config::{self, MAX_ROOT_CERT_SUPPORT, MAX_SPDM_SESSION_COUNT};
 use crate::error::{
     SpdmResult, SPDM_STATUS_BUFFER_FULL, SPDM_STATUS_CRYPTO_ERROR, SPDM_STATUS_DECAP_FAIL,
-    SPDM_STATUS_INVALID_PARAMETER, SPDM_STATUS_INVALID_STATE_LOCAL,
+    SPDM_STATUS_INVALID_CERT, SPDM_STATUS_INVALID_PARAMETER, SPDM_STATUS_INVALID_STATE_LOCAL,
     SPDM_STATUS_SESSION_NUMBER_EXCEED,
 };
 
 use codec::{enum_builder, Codec, Reader, Writer};
 use session::*;
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
 
 enum_builder! {
     @U8
@@ -198,6 +202,128 @@ impl SpdmContext {
     pub fn get_hash_size(&self) -> u16 {
         self.negotiate_info.base_hash_sel.get_size()
     }
+
+    /// Verify `peer_info.peer_cert_chain_temp`, the certificate chain the peer
+    /// returned for GET_CERTIFICATE (`is_requester_cert == false`) or for the
+    /// encapsulated GET_CERTIFICATE (`is_requester_cert == true`).
+    pub(crate) fn verify_peer_certificate_chain(&self, is_requester_cert: bool) -> SpdmResult {
+        let peer_cert_chain = self
+            .peer_info
+            .peer_cert_chain_temp
+            .as_ref()
+            .ok_or_else(|| {
+                error!("peer_cert_chain is not populated!\n");
+                SPDM_STATUS_INVALID_PARAMETER
+            })?;
+
+        let hash_size = self.get_hash_size() as usize;
+        let total_len = peer_cert_chain.data_size as usize;
+        if hash_size == 0 || total_len > peer_cert_chain.data.len() || total_len <= 4 + hash_size {
+            return Err(SPDM_STATUS_INVALID_CERT);
+        }
+
+        // CertificateChain header: Length (2 bytes) and Reserved (2 bytes) before
+        // SPDM 1.4, a 4-byte Length from SPDM 1.4 on.
+        let length = u32::from_le_bytes([
+            peer_cert_chain.data[0],
+            peer_cert_chain.data[1],
+            peer_cert_chain.data[2],
+            peer_cert_chain.data[3],
+        ]);
+        if length != peer_cert_chain.data_size {
+            return Err(SPDM_STATUS_INVALID_CERT);
+        }
+        if self.negotiate_info.spdm_version_sel < SpdmVersion::SpdmVersion14
+            && length > u16::MAX as u32
+        {
+            return Err(SPDM_STATUS_INVALID_CERT);
+        }
+
+        let wire_root_hash = &peer_cert_chain.data[4..(4 + hash_size)];
+        let certs = &peer_cert_chain.data[(4 + hash_size)..total_len];
+
+        let (asym_sel, pqc_sel) = if is_requester_cert {
+            (
+                self.negotiate_info.req_asym_sel.to_base(),
+                self.negotiate_info.pqc_req_asym_sel.to_base(),
+            )
+        } else {
+            (
+                self.negotiate_info.base_asym_sel,
+                self.negotiate_info.pqc_asym_sel,
+            )
+        };
+        if crypto::cert_operation::verify_cert_chain(
+            certs,
+            asym_sel,
+            pqc_sel,
+            self.negotiate_info.base_hash_sel,
+        )
+        .is_err()
+        {
+            error!("cert_chain verification - fail!\n");
+            return Err(SPDM_STATUS_INVALID_CERT);
+        }
+        info!("integrity of cert_chain is verified!\n");
+
+        let (root_begin, root_end) = crypto::cert_operation::get_cert_from_cert_chain(certs, 0)?;
+        let root_cert = &certs[root_begin..root_end];
+        if crypto::is_root_certificate(root_cert).is_err() {
+            error!("First certificate in chain is not a self-signed root\n");
+            return Err(SPDM_STATUS_INVALID_CERT);
+        }
+        let root_hash = crypto::hash::hash_all(self.negotiate_info.base_hash_sel, root_cert)
+            .ok_or(SPDM_STATUS_CRYPTO_ERROR)?;
+        if !ct_eq(root_hash.as_ref(), wire_root_hash) {
+            error!("root_hash - fail!\n");
+            return Err(SPDM_STATUS_INVALID_CERT);
+        }
+        info!("root cert hash is verified!\n");
+
+        let (leaf_begin, leaf_end) = crypto::cert_operation::get_cert_from_cert_chain(certs, -1)?;
+        let is_alias_cert = !is_requester_cert
+            && self
+                .negotiate_info
+                .rsp_capabilities_sel
+                .contains(SpdmResponseCapabilityFlags::ALIAS_CERT_CAP);
+        if crypto::check_leaf_certificate(
+            &certs[leaf_begin..leaf_end],
+            is_alias_cert,
+            is_requester_cert,
+        )
+        .is_err()
+        {
+            error!("Leaf cert verification - fail!\n");
+            return Err(SPDM_STATUS_INVALID_CERT);
+        }
+        info!("Leaf cert is verified\n");
+
+        let mut cert_chain_provisioned = false;
+        let mut found_match = false;
+        for peer_root_cert_data in self.provision_info.peer_root_cert_data.iter().flatten() {
+            cert_chain_provisioned = true;
+            let root_len = peer_root_cert_data.data_size as usize;
+            if root_len <= peer_root_cert_data.data.len()
+                && peer_root_cert_data.data[..root_len] == *root_cert
+            {
+                found_match = true;
+                break;
+            }
+        }
+        if cert_chain_provisioned && !found_match {
+            error!("Root certificate does not match any provisioned trust anchor\n");
+            return Err(SPDM_STATUS_INVALID_CERT);
+        }
+        if !cert_chain_provisioned {
+            // Devices may be assigned at runtime, so the trust anchor can be
+            // unknown here. The integrator verifies the authority later.
+            warn!("No trust anchor provisioned - cert chain authority not verified\n");
+        }
+
+        info!("cert_chain verification - pass!\n");
+        Ok(())
+    }
+
     pub fn get_asym_sig_size(&self) -> u16 {
         if self.negotiate_info.pqc_asym_sel != SpdmPqcAsymAlgo::empty() {
             self.negotiate_info.pqc_asym_sel.get_sig_size()
