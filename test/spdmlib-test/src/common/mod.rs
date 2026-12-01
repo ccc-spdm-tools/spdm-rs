@@ -52,3 +52,6 @@ pub use pcidoe_transport as transport;
 
 pub mod crypto_callback;
 pub mod secret_callback;
+
+#[cfg(all(feature = "mut-auth", feature = "hashed-transcript-data"))]
+pub mod signed_cert;
