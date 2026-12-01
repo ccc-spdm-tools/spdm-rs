@@ -98,6 +98,11 @@ pub struct ValidationOptions {
 
     /// Maximum allowed certificate chain depth
     pub max_chain_depth: usize,
+
+    /// Accept a chain whose last certificate is not self-issued. That
+    /// certificate is the trust anchor of a partial chain, so its own
+    /// signature is not verified; the caller decides whether to trust it.
+    pub allow_partial_chain: bool,
 }
 
 impl Default for ValidationOptions {
@@ -107,6 +112,7 @@ impl Default for ValidationOptions {
             check_extensions: true,
             check_time: true,
             max_chain_depth: 10,
+            allow_partial_chain: false,
         }
     }
 }
@@ -133,6 +139,12 @@ impl ValidationOptions {
     /// Set the maximum chain depth
     pub fn with_max_chain_depth(mut self, depth: usize) -> Self {
         self.max_chain_depth = depth;
+        self
+    }
+
+    /// Accept a partial chain (see [`ValidationOptions::allow_partial_chain`]).
+    pub fn with_partial_chain(mut self) -> Self {
+        self.allow_partial_chain = true;
         self
     }
 }
@@ -584,6 +596,16 @@ impl<B: CryptoBackend> Validator<B> {
                 if options.check_signature {
                     self.verify_signature(cert, issuer)?;
                 }
+            } else if options.allow_partial_chain
+                && !Self::distinguished_names_match(
+                    &cert.tbs_certificate.issuer,
+                    &cert.tbs_certificate.subject,
+                )?
+            {
+                log::trace!(
+                    "validate_chain: partial chain, issuer of cert {} not in chain",
+                    idx
+                );
             } else {
                 // Root certificate - verify self-signed
                 if options.check_signature {
@@ -2738,6 +2760,7 @@ mod tests {
             check_extensions: true,
             check_time: false,
             max_chain_depth: 10,
+            allow_partial_chain: false,
         };
         assert!(Validator::new().validate_chain(&chain, &opts).is_ok());
     }
@@ -3569,6 +3592,7 @@ mod tests {
             check_extensions: true,
             check_time: false,
             max_chain_depth: 10,
+            allow_partial_chain: false,
         };
         assert!(Validator::new().validate_chain(&chain, &options).is_ok());
     }
@@ -3611,6 +3635,7 @@ mod tests {
             check_extensions: true,
             check_time: false,
             max_chain_depth: 10,
+            allow_partial_chain: false,
         };
         assert!(Validator::new().validate_chain(&chain, &options).is_ok());
     }

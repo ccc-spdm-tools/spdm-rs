@@ -790,6 +790,47 @@ mod tests {
         }
     }
 
+    #[test]
+    fn test_verify_cert_chain_partial_chain() {
+        let read = |name: &str| {
+            std::fs::read(alloc::format!(
+                "{}/../../../../test_key/ecp256/{}",
+                env!("CARGO_MANIFEST_DIR"),
+                name
+            ))
+            .unwrap()
+        };
+        let root = read("ca.cert.der");
+        let inter = read("inter.cert.der");
+        let leaf = read("end_responder.cert.der");
+
+        // Root omitted: the intermediate is the trust anchor.
+        let partial = [inter.clone(), leaf.clone()].concat();
+        assert!(verify_cert_chain(&partial).is_ok());
+
+        // Signatures below the anchor are still verified.
+        let mut bad_leaf = leaf.clone();
+        *bad_leaf.last_mut().unwrap() ^= 1;
+        assert!(verify_cert_chain(&[inter.clone(), bad_leaf].concat()).is_err());
+
+        // A self-issued root must still verify its own signature.
+        let mut bad_root = root.clone();
+        *bad_root.last_mut().unwrap() ^= 1;
+        assert!(verify_cert_chain(&[bad_root, inter.clone(), leaf.clone()].concat()).is_err());
+
+        // The validator rejects a partial chain unless asked to accept one.
+        let mut certs = parse_concatenated_certificates(&partial).unwrap();
+        certs.reverse();
+        let chain = CertificateChain::new(certs);
+        let validator = crate::x509::validator::Validator::new();
+        assert!(validator
+            .validate_chain(&chain, &ValidationOptions::default())
+            .is_err());
+        assert!(validator
+            .validate_chain(&chain, &ValidationOptions::default().with_partial_chain())
+            .is_ok());
+    }
+
     // ── verify_cert_chain_with_options: algorithm enforcement ──
 
     #[test]
@@ -1052,6 +1093,11 @@ pub fn verify_cert_chain_with_options(
 /// The SPDM EKU rule is role specific (Requester or Responder leaf) and is not
 /// applied here; callers check the leaf for the peer's role.
 ///
+/// The first certificate does not have to be a self-issued root. If it is
+/// not, it is the trust anchor of a partial chain (DSP0274 allows the root to
+/// be omitted) and its own signature is not verified; the caller decides
+/// whether to trust it.
+///
 /// # Arguments
 /// * `cert_chain` - Buffer containing concatenated DER certificates
 /// * `backend`    - Crypto backend for signature verification
@@ -1098,7 +1144,7 @@ pub fn verify_cert_chain_with_backend<B: CryptoBackend>(
     // Use SPDM validator
     let spdm_validator = SpdmValidator::with_backend(backend);
 
-    let options = ValidationOptions::default();
+    let options = ValidationOptions::default().with_partial_chain();
 
     // First, perform standard X.509 chain validation
     // (re-use the validator's inner backend reference is not possible since
