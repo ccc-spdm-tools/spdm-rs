@@ -220,6 +220,7 @@ async fn fuzz_session_based_mutual_authenticate(fuzzdata: Arc<Vec<u8>>) {
 fn main() {
     #[cfg(all(feature = "fuzzlogfile", feature = "fuzz"))]
     fuzzlib::init_file_logger();
+    spdmlib::time::register(fuzzlib::time::SPDM_TIME_IMPL.clone());
 
     #[cfg(not(feature = "fuzz"))]
     {
