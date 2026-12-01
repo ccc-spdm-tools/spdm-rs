@@ -253,8 +253,64 @@ impl SpdmContext {
                 self.negotiate_info.pqc_asym_sel,
             )
         };
+        let anchors = self
+            .provision_info
+            .peer_root_cert_data
+            .iter()
+            .flatten()
+            .filter_map(|root| root.data.get(..root.data_size as usize));
+        let anchors_provisioned = anchors.clone().next().is_some();
+
+        let (first_begin, first_end) = crypto::cert_operation::get_cert_from_cert_chain(certs, 0)?;
+        let first_cert = &certs[first_begin..first_end];
+        let mut full_chain: Option<Vec<u8>> = None;
+        if crypto::is_root_certificate(first_cert).is_ok() {
+            let root_hash = crypto::hash::hash_all(self.negotiate_info.base_hash_sel, first_cert)
+                .ok_or(SPDM_STATUS_CRYPTO_ERROR)?;
+            if !ct_eq(root_hash.as_ref(), wire_root_hash) {
+                error!("root_hash - fail!\n");
+                return Err(SPDM_STATUS_INVALID_CERT);
+            }
+            if anchors_provisioned && !anchors.clone().any(|root| root == first_cert) {
+                error!("Root certificate does not match any provisioned trust anchor\n");
+                return Err(SPDM_STATUS_INVALID_CERT);
+            }
+        } else {
+            // DSP0274: the chain may omit the root; RootHash is then the hash
+            // of the root that signed the first certificate.
+            let mut matched = None;
+            for root in anchors {
+                let hash = crypto::hash::hash_all(self.negotiate_info.base_hash_sel, root)
+                    .ok_or(SPDM_STATUS_CRYPTO_ERROR)?;
+                if ct_eq(hash.as_ref(), wire_root_hash) {
+                    matched = Some(root);
+                    break;
+                }
+            }
+            match matched {
+                Some(root) => {
+                    if crypto::is_root_certificate(root).is_err() {
+                        error!("Provisioned trust anchor is not a self-signed root\n");
+                        return Err(SPDM_STATUS_INVALID_CERT);
+                    }
+                    full_chain = Some([root, certs].concat());
+                }
+                None if anchors_provisioned => {
+                    error!("Omitted root does not match any provisioned trust anchor\n");
+                    return Err(SPDM_STATUS_INVALID_CERT);
+                }
+                // The first certificate is then verified as a partial-chain anchor.
+                None => {}
+            }
+        }
+        if !anchors_provisioned {
+            // Devices may be assigned at runtime, so the trust anchor can be
+            // unknown here. The integrator verifies the authority later.
+            warn!("No trust anchor provisioned - cert chain authority not verified\n");
+        }
+
         if crypto::cert_operation::verify_cert_chain(
-            certs,
+            full_chain.as_deref().unwrap_or(certs),
             asym_sel,
             pqc_sel,
             self.negotiate_info.base_hash_sel,
@@ -265,20 +321,6 @@ impl SpdmContext {
             return Err(SPDM_STATUS_INVALID_CERT);
         }
         info!("integrity of cert_chain is verified!\n");
-
-        let (root_begin, root_end) = crypto::cert_operation::get_cert_from_cert_chain(certs, 0)?;
-        let root_cert = &certs[root_begin..root_end];
-        if crypto::is_root_certificate(root_cert).is_err() {
-            error!("First certificate in chain is not a self-signed root\n");
-            return Err(SPDM_STATUS_INVALID_CERT);
-        }
-        let root_hash = crypto::hash::hash_all(self.negotiate_info.base_hash_sel, root_cert)
-            .ok_or(SPDM_STATUS_CRYPTO_ERROR)?;
-        if !ct_eq(root_hash.as_ref(), wire_root_hash) {
-            error!("root_hash - fail!\n");
-            return Err(SPDM_STATUS_INVALID_CERT);
-        }
-        info!("root cert hash is verified!\n");
 
         let (leaf_begin, leaf_end) = crypto::cert_operation::get_cert_from_cert_chain(certs, -1)?;
         let is_alias_cert = !is_requester_cert
@@ -297,28 +339,6 @@ impl SpdmContext {
             return Err(SPDM_STATUS_INVALID_CERT);
         }
         info!("Leaf cert is verified\n");
-
-        let mut cert_chain_provisioned = false;
-        let mut found_match = false;
-        for peer_root_cert_data in self.provision_info.peer_root_cert_data.iter().flatten() {
-            cert_chain_provisioned = true;
-            let root_len = peer_root_cert_data.data_size as usize;
-            if root_len <= peer_root_cert_data.data.len()
-                && peer_root_cert_data.data[..root_len] == *root_cert
-            {
-                found_match = true;
-                break;
-            }
-        }
-        if cert_chain_provisioned && !found_match {
-            error!("Root certificate does not match any provisioned trust anchor\n");
-            return Err(SPDM_STATUS_INVALID_CERT);
-        }
-        if !cert_chain_provisioned {
-            // Devices may be assigned at runtime, so the trust anchor can be
-            // unknown here. The integrator verifies the authority later.
-            warn!("No trust anchor provisioned - cert chain authority not verified\n");
-        }
 
         info!("cert_chain verification - pass!\n");
         Ok(())
