@@ -6,6 +6,7 @@
 
 #![cfg(all(feature = "mut-auth", feature = "hashed-transcript-data"))]
 
+use spdmlib::crypto::check_leaf_certificate;
 use spdmlib::error::{SpdmStatus, SPDM_STATUS_INVALID_CERT};
 use spdmlib_test::common::signed_cert::*;
 
@@ -49,4 +50,29 @@ fn leaf_with_key_cert_sign_rejected_in_both_directions() {
         verify_leaf(&[bc, ext_ku(true, KU_DIGITAL_SIGNATURE | KU_KEY_CERT_SIGN)]),
         REJECTED
     );
+}
+
+#[test]
+fn leaf_with_path_len_constraint_rejected() {
+    let ku = ext_ku(true, KU_DIGITAL_SIGNATURE);
+    let [_, _, good_leaf] = chain_with_leaf(&[ext_bc(true, false, None), ku.clone()]);
+    for is_requester_cert in [false, true] {
+        assert_eq!(
+            check_leaf_certificate(&good_leaf, false, is_requester_cert),
+            Ok(())
+        );
+    }
+
+    for critical in [true, false] {
+        let leaf_exts = [ext_bc(critical, false, Some(0)), ku.clone()];
+        // Checked on its own too: a registered verify_cert_chain_cb may not reject it.
+        let [_, _, leaf] = chain_with_leaf(&leaf_exts);
+        for is_requester_cert in [false, true] {
+            assert_eq!(
+                check_leaf_certificate(&leaf, false, is_requester_cert),
+                Err(SPDM_STATUS_INVALID_CERT)
+            );
+        }
+        assert_eq!(verify_leaf(&leaf_exts), REJECTED);
+    }
 }

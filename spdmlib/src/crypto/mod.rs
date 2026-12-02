@@ -84,7 +84,8 @@ fn check_leaf_pqc_algorithm(
 ///
 /// Validates:
 /// - Basic Constraints: if present, cA MUST be FALSE (DSP0274 Table 42 /
-///   RFC 5280 §4.2.1.9 — absence is permitted and implies cA=FALSE)
+///   RFC 5280 §4.2.1.9 — absence is permitted and implies cA=FALSE), and
+///   pathLenConstraint MUST be absent (RFC 5280 §4.2.1.9)
 /// - Key Usage, if present, MUST assert digitalSignature and MUST NOT assert
 ///   keyCertSign (RFC 5280 §4.2.1.3)
 /// - AliasCert model: SPDM HW Identity OID must NOT be present
@@ -107,13 +108,14 @@ pub fn check_leaf_certificate(
     // Extensions block may legitimately be absent for simple end-entity certs.
     let extensions = cert.tbs_certificate.extensions.as_ref();
 
-    // 1. Basic Constraints: if present, cA MUST be FALSE (DSP0274 Table 42).
+    // 1. Basic Constraints: if present, cA MUST be FALSE (DSP0274 Table 42)
+    //    and pathLenConstraint MUST be absent (RFC 5280 §4.2.1.9).
     //    The spec mandates BC with cA=TRUE only for intermediate/root certs.
     //    For leaf certs the extension is optional; absence implies cA=FALSE.
     if let Some(exts) = extensions {
         if let Some(bc_ext) = exts.find(&BASIC_CONSTRAINTS) {
             if let Ok(bc) = BasicConstraints::from_extension(bc_ext) {
-                if bc.ca {
+                if bc.ca || bc.path_len_constraint.is_some() {
                     return Err(SPDM_STATUS_INVALID_CERT);
                 }
             } else {
