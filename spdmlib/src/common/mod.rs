@@ -3251,13 +3251,16 @@ pub enum SpdmChunkStatus {
 #[cfg(feature = "chunk-cap")]
 pub struct SpdmChunkContext {
     pub chunk_status: SpdmChunkStatus,
+    // The last CHUNK_GET or CHUNK_SEND was sent and its CHUNK_RESPONSE or
+    // CHUNK_SEND_ACK has not been processed yet, so a restored checkpoint
+    // receives it instead of sending the chunk request again.
     pub response_pending: bool,
     pub chunk_seq_num: u32,
     pub chunk_message_size: usize,
     pub chunk_message_data: [u8; config::MAX_SPDM_MSG_SIZE],
     pub transferred_size: usize,
-    // Session the staged large response belongs to (`None` when unsecured), so a
-    // CHUNK_GET can be rejected if it arrives on a different session.
+    // Session the staged large request or response belongs to (`None` when
+    // unsecured), so a chunk transfer cannot continue on a different session.
     pub session_id: Option<u32>,
 }
 
