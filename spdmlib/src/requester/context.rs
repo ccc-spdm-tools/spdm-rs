@@ -143,6 +143,13 @@ impl RequesterContext {
             self.common.respond_if_ready = None;
         }
 
+        // It also ends any chunk transfer left over from a restored checkpoint, so a
+        // pending CHUNK_SEND_ACK of an abandoned large request is never resumed.
+        #[cfg(feature = "chunk-cap")]
+        if self.common.chunk_context.chunk_status != common::SpdmChunkStatus::Idle {
+            self.common.chunk_context = common::SpdmChunkContext::default();
+        }
+
         if self.common.negotiate_info.rsp_max_spdm_msg_size_sel != 0
             && send_buffer.len() > self.common.negotiate_info.rsp_max_spdm_msg_size_sel as usize
         {
@@ -184,17 +191,9 @@ impl RequesterContext {
                     self.common.chunk_context.transferred_size = 0;
                     self.common.chunk_context.chunk_status =
                         common::SpdmChunkStatus::ChunkSendAndAck;
-                    let result = self.send_large_request(session_id, send_buffer).await;
-                    if let Err(e) = result {
-                        self.common.chunk_context.chunk_seq_num = 0;
-                        self.common.chunk_context.chunk_message_size = 0;
-                        self.common.chunk_context.chunk_message_data.fill(0);
-                        self.common.chunk_context.transferred_size = 0;
-                        self.common.chunk_context.chunk_status = common::SpdmChunkStatus::Idle;
-                        Err(e)
-                    } else {
-                        result
-                    }
+                    self.common.chunk_context.response_pending = false;
+                    self.common.chunk_context.session_id = session_id;
+                    self.complete_large_request(session_id).await
                 }
                 #[cfg(not(feature = "chunk-cap"))]
                 Err(SPDM_STATUS_SEND_FAIL)
@@ -276,14 +275,21 @@ impl RequesterContext {
         let len = if self.common.chunk_context.chunk_status
             == common::SpdmChunkStatus::ChunkSendAndAck
         {
+            // A checkpoint taken while a CHUNK_SEND was outstanding resumes here with
+            // that chunk's CHUNK_SEND_ACK: finish sending the large request first.
+            // Checkpoints from before the ACK was marked pending show this as the
+            // staged message still being the request (codes 0x80-0xFF); the last
+            // ACK replaces it with the response.
+            let request_staged = self.common.chunk_context.chunk_message_size > 1
+                && self.common.chunk_context.chunk_message_data[1] & 0x80 != 0;
+            if self.common.chunk_context.response_pending || request_staged {
+                self.common.chunk_context.response_pending = true;
+                self.complete_large_request(session_id).await?;
+            }
             let response_size = self.common.chunk_context.transferred_size;
             receive_buffer[..response_size]
                 .copy_from_slice(&self.common.chunk_context.chunk_message_data[..response_size]);
-            self.common.chunk_context.chunk_seq_num = 0;
-            self.common.chunk_context.chunk_message_size = 0;
-            self.common.chunk_context.chunk_message_data.fill(0);
-            self.common.chunk_context.transferred_size = 0;
-            self.common.chunk_context.chunk_status = common::SpdmChunkStatus::Idle;
+            self.common.chunk_context = common::SpdmChunkContext::default();
             Ok(response_size)
         } else {
             self.receive_single_message(session_id, receive_buffer, crypto_request)
@@ -646,13 +652,25 @@ impl RequesterContext {
         }
     }
 
+    /// Send the large request staged in the chunk context, or finish sending it after
+    /// a checkpoint restore. The chunk state is cleared on failure.
     #[cfg(feature = "chunk-cap")]
     #[maybe_async::maybe_async]
-    async fn send_large_request(
-        &mut self,
-        session_id: Option<u32>,
-        send_buffer: &[u8],
-    ) -> SpdmResult {
+    async fn complete_large_request(&mut self, session_id: Option<u32>) -> SpdmResult {
+        let result = if self.common.chunk_context.session_id != session_id {
+            Err(SPDM_STATUS_INVALID_STATE_LOCAL)
+        } else {
+            self.send_large_request(session_id).await
+        };
+        if result.is_err() {
+            self.common.chunk_context = common::SpdmChunkContext::default();
+        }
+        result
+    }
+
+    #[cfg(feature = "chunk-cap")]
+    #[maybe_async::maybe_async]
+    async fn send_large_request(&mut self, session_id: Option<u32>) -> SpdmResult {
         // Check and fail if the request is so large that it cannot be send in chunks
         let data_transfer_size = core::cmp::min(
             config::SPDM_SENDER_DATA_TRANSFER_SIZE,
@@ -663,56 +681,71 @@ impl RequesterContext {
             * (u16::MAX as usize - 1)
             + data_transfer_size
             - SPDM_VERSION_1_2_OFFSET_OF_SPDM_CHUNK_IN_FIRST_CHUNK_SEND;
-        if send_buffer.len() > max_large_request_size {
+        if self.common.chunk_context.chunk_message_size > max_large_request_size {
             error!("!!! send_large_request: request too large to send in chunks !!!\n");
             return Err(SPDM_STATUS_SEND_FAIL);
         }
 
-        while self.common.chunk_context.transferred_size
-            < self.common.chunk_context.chunk_message_size
-        {
-            let mut send_buffer = [0u8; config::SENDER_BUFFER_SIZE];
-            let mut writer = Writer::init(&mut send_buffer);
+        loop {
+            // With an ACK pending, the last CHUNK_SEND (already counted in
+            // transferred_size) went out before a checkpoint: consume its ACK
+            // instead of sending the chunk again.
+            if !self.common.chunk_context.response_pending {
+                if self.common.chunk_context.transferred_size
+                    >= self.common.chunk_context.chunk_message_size
+                {
+                    break;
+                }
 
-            let chunk_seq_num = self.common.chunk_context.chunk_seq_num;
-            let max_chunk_size = if chunk_seq_num == 0 {
-                data_transfer_size - SPDM_VERSION_1_2_OFFSET_OF_SPDM_CHUNK_IN_FIRST_CHUNK_SEND
-            } else {
-                data_transfer_size - SPDM_VERSION_1_2_OFFSET_OF_SPDM_CHUNK_IN_CHUNK_SEND
-            };
-            let remaining_bytes = self.common.chunk_context.chunk_message_size
-                - self.common.chunk_context.transferred_size;
-            let (chunk_sender_attributes, chunk_size) = if remaining_bytes > max_chunk_size {
-                (SpdmChunkSenderAttributes::default(), max_chunk_size as u32)
-            } else {
-                (
-                    SpdmChunkSenderAttributes::LAST_CHUNK,
-                    remaining_bytes as u32,
-                )
-            };
-            let large_message_size = if chunk_seq_num == 0 {
-                Some(self.common.chunk_context.chunk_message_size as u32)
-            } else {
-                None
-            };
+                let mut send_buffer = [0u8; config::SENDER_BUFFER_SIZE];
+                let mut writer = Writer::init(&mut send_buffer);
 
-            let request = SpdmMessage {
-                header: SpdmMessageHeader {
-                    version: self.common.negotiate_info.spdm_version_sel,
-                    request_response_code: SpdmRequestResponseCode::SpdmRequestChunkSend,
-                },
-                payload: SpdmMessagePayload::SpdmChunkSendRequest(SpdmChunkSendRequestPayload {
-                    chunk_sender_attributes,
-                    handle: self.common.chunk_req_handle,
-                    chunk_seq_num,
-                    chunk_size,
-                    large_message_size,
-                }),
-            };
-            let send_used = request.spdm_encode(&mut self.common, &mut writer)?;
+                let chunk_seq_num = self.common.chunk_context.chunk_seq_num;
+                let max_chunk_size = if chunk_seq_num == 0 {
+                    data_transfer_size - SPDM_VERSION_1_2_OFFSET_OF_SPDM_CHUNK_IN_FIRST_CHUNK_SEND
+                } else {
+                    data_transfer_size - SPDM_VERSION_1_2_OFFSET_OF_SPDM_CHUNK_IN_CHUNK_SEND
+                };
+                let remaining_bytes = self.common.chunk_context.chunk_message_size
+                    - self.common.chunk_context.transferred_size;
+                let (chunk_sender_attributes, chunk_size) = if remaining_bytes > max_chunk_size {
+                    (SpdmChunkSenderAttributes::default(), max_chunk_size as u32)
+                } else {
+                    (
+                        SpdmChunkSenderAttributes::LAST_CHUNK,
+                        remaining_bytes as u32,
+                    )
+                };
+                let large_message_size = if chunk_seq_num == 0 {
+                    Some(self.common.chunk_context.chunk_message_size as u32)
+                } else {
+                    None
+                };
 
-            self.send_single_message(session_id, &send_buffer[..send_used], false)
-                .await?;
+                let request = SpdmMessage {
+                    header: SpdmMessageHeader {
+                        version: self.common.negotiate_info.spdm_version_sel,
+                        request_response_code: SpdmRequestResponseCode::SpdmRequestChunkSend,
+                    },
+                    payload: SpdmMessagePayload::SpdmChunkSendRequest(
+                        SpdmChunkSendRequestPayload {
+                            chunk_sender_attributes,
+                            handle: self.common.chunk_req_handle,
+                            chunk_seq_num,
+                            chunk_size,
+                            large_message_size,
+                        },
+                    ),
+                };
+                let send_used = request.spdm_encode(&mut self.common, &mut writer)?;
+
+                // Mark the ACK pending before sending, so that a checkpoint taken
+                // by the send path resumes by consuming the supplied ACK.
+                self.common.chunk_context.response_pending = true;
+                self.send_single_message(session_id, &send_buffer[..send_used], false)
+                    .await?;
+            }
+
             let mut receive_buffer = [0u8; config::SPDM_DATA_TRANSFER_SIZE];
             let used = self
                 .receive_single_message(session_id, &mut receive_buffer, false)
@@ -724,6 +757,7 @@ impl RequesterContext {
                 &mut early_error_detected,
             )
             .map_err(|_| SPDM_STATUS_SEND_FAIL)?;
+            self.common.chunk_context.response_pending = false;
             if early_error_detected {
                 // Early error detected and been saved to chunk_context, stop sending chunks.
                 break;
