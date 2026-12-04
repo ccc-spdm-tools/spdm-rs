@@ -124,6 +124,64 @@ fn test_case0_handle_spdm_capability() {
     executor::block_on(future);
 }
 
+#[test]
+fn test_case1_handle_spdm_capability_version_not_advertised() {
+    let (mut config_info, provision_info) = create_info();
+    // Report SPDM 1.3 only in VERSION.
+    config_info.spdm_version = [None; MAX_SPDM_VERSION_COUNT];
+    config_info.spdm_version[0] = Some(SpdmVersion::SpdmVersion13);
+
+    let pcidoe_transport_encap = Arc::new(Mutex::new(PciDoeTransportEncap {}));
+    let shared_buffer = Arc::new(SharedBuffer::new());
+    let socket_io_transport = Arc::new(Mutex::new(FakeSpdmDeviceIoReceve::new(shared_buffer)));
+
+    let mut context = responder::ResponderContext::new(
+        socket_io_transport,
+        pcidoe_transport_encap,
+        config_info,
+        provision_info,
+    );
+    context.common.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion13;
+    context
+        .common
+        .runtime_info
+        .set_connection_state(SpdmConnectionState::SpdmConnectionAfterVersion);
+
+    // GET_CAPABILITIES selecting SPDM 1.0, a version that was never reported in VERSION.
+    let mut request = [0u8; 16];
+    {
+        let mut writer = Writer::init(&mut request);
+        let value = SpdmMessageHeader {
+            version: SpdmVersion::SpdmVersion10,
+            request_response_code: SpdmRequestResponseCode::SpdmRequestGetCapabilities,
+        };
+        assert!(value.encode(&mut writer).is_ok());
+    }
+
+    let mut response_buffer = [0u8; MAX_SPDM_MSG_SIZE];
+    let mut writer = Writer::init(&mut response_buffer);
+    let (result, response) = context.handle_spdm_capability(&request, &mut writer);
+
+    assert!(result.is_err());
+    assert_eq!(
+        context.common.negotiate_info.spdm_version_sel,
+        SpdmVersion::SpdmVersion13
+    );
+
+    let response = response.unwrap();
+    let mut reader = Reader::init(response);
+    let header = SpdmMessageHeader::read(&mut reader).unwrap();
+    assert_eq!(
+        header.request_response_code,
+        SpdmRequestResponseCode::SpdmResponseError
+    );
+    let error_rsp = SpdmErrorResponsePayload::spdm_read(&mut context.common, &mut reader).unwrap();
+    assert_eq!(
+        error_rsp.error_code,
+        SpdmErrorCode::SpdmErrorVersionMismatch
+    );
+}
+
 #[cfg(not(feature = "chunk-cap"))]
 pub fn consturct_capability_positive() -> (TestSpdmMessage, TestSpdmMessage) {
     use crate::protocol;
