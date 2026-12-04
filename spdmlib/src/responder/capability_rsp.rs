@@ -42,8 +42,18 @@ impl ResponderContext {
             request_response_code: _,
         }) = message_header
         {
-            if version < SpdmVersion::SpdmVersion10 {
-                self.write_spdm_error(SpdmErrorCode::SpdmErrorInvalidRequest, 0, writer);
+            // GET_CAPABILITIES is where the version for the rest of the connection is fixed,
+            // so its SPDMVersion field has to be one of the versions reported in VERSION. The
+            // old `version < SpdmVersion10` test can never fire, because SpdmVersion10 is the
+            // lowest SpdmVersion variant, so a Requester could select any version from 1.0 to
+            // 1.4 no matter what was advertised.
+            if !self
+                .common
+                .config_info
+                .spdm_version
+                .contains(&Some(version))
+            {
+                self.write_spdm_error(SpdmErrorCode::SpdmErrorVersionMismatch, 0, writer);
                 return (
                     Err(SPDM_STATUS_INVALID_MSG_FIELD),
                     Some(writer.used_slice()),
