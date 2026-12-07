@@ -2571,8 +2571,12 @@ mod tests {
                                 crate::error::ExtensionError::NameConstraints(_)
                                     | crate::error::ExtensionError::SubjectAltName(_)
                             )
-                    ) || (testcase.id == "rfc5280::nc::nc-permits-invalid-ip-san"
-                        && matches!(error, Error::Asn1(_))),
+                    ) || (matches!(
+                        testcase.id.as_str(),
+                        "rfc5280::nc::nc-permits-invalid-ip-san"
+                            | "rfc5280::nc::permitted-empty-sequence-excluded-nonempty"
+                            | "rfc5280::nc::permitted-nonempty-excluded-empty-sequence"
+                    ) && matches!(error, Error::Asn1(_))),
                     "{}: unexpected rejection category: {error:?}",
                     testcase.id
                 );
@@ -2580,16 +2584,16 @@ mod tests {
             result
         });
 
-        assert_eq!(summary.total, 46);
-        assert_eq!(summary.expected_successes, 14);
-        assert_eq!(summary.expected_failures, 32);
+        assert_eq!(summary.total, 53);
+        assert_eq!(summary.expected_successes, 15);
+        assert_eq!(summary.expected_failures, 38);
         assert_eq!(
             runner.source().repository,
             "https://github.com/C2SP/x509-limbo"
         );
         assert_eq!(
             runner.source().revision,
-            "972626160c26b45426bbd8c935a605219bd93207"
+            "b12423782a88abead01141fa6582254e3eb49e74"
         );
         assert_eq!(runner.source().license, "Apache-2.0");
     }

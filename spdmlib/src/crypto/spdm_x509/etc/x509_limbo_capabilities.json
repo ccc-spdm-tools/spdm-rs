@@ -2,7 +2,7 @@
   "version": 1,
   "source": {
     "repository": "https://github.com/C2SP/x509-limbo",
-    "revision": "972626160c26b45426bbd8c935a605219bd93207",
+    "revision": "b12423782a88abead01141fa6582254e3eb49e74",
     "license": "Apache-2.0"
   },
   "suites": [
@@ -203,6 +203,34 @@
           "id": "rfc5280::nc::nc-forbids-same-chain-ica",
           "status": "not-applicable",
           "reason": "requires selecting a path from multiple trust anchors and intermediate candidates"
+        },
+        {
+          "id": "rfc5280::nc::nc-permits-email-domain-rejects-subdomain",
+          "status": "supported"
+        },
+        {
+          "id": "rfc5280::nc::nc-permits-email-subdomains-rejects-apex",
+          "status": "supported"
+        },
+        {
+          "id": "rfc5280::nc::nc-permits-uri-host-rejects-subdomain",
+          "status": "supported"
+        },
+        {
+          "id": "rfc5280::nc::nc-permits-uri-subdomains-rejects-apex",
+          "status": "supported"
+        },
+        {
+          "id": "rfc5280::nc::permitted-empty-sequence-excluded-nonempty",
+          "status": "supported"
+        },
+        {
+          "id": "rfc5280::nc::permitted-nonempty-excluded-empty-sequence",
+          "status": "supported"
+        },
+        {
+          "id": "rfc5280::nc::permitted-nonempty-excluded-nonempty",
+          "status": "supported"
         }
       ]
     },

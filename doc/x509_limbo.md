@@ -42,11 +42,11 @@ CRLs, algorithm allowlists, or the upstream logical-intermediate depth option.
 
 | Suite | Cases | Accept | Reject | Path-rule coverage |
 | --- | --- | --- | --- | --- |
-| `name_constraints` | 46 | 14 | 32 | DNS, IP, directory and email names; cumulative constraints; self-issued exceptions; malformed and unsupported constrained forms. |
+| `name_constraints` | 53 | 15 | 38 | DNS, IP, directory, email, and URI names; email and URI apex/subdomain boundaries; cumulative constraints; self-issued exceptions; empty subtrees; malformed and unsupported constrained forms. |
 | `rfc5280_core` | 9 | 3 | 6 | CA flags and Key Usage consistency, unknown critical extensions at every position, duplicate extensions, and optional leaf extensions. |
 | `rfc5280_pathlen` | 7 | 5 | 2 | Path-length boundaries, increasing intermediate limits, and self-issued rollover certificates. |
 
-Run the 62 curated cases with:
+Run the 69 curated cases with:
 
 ```sh
 cargo test -p spdm_x509 x509_limbo_conformance -- --nocapture
@@ -56,8 +56,9 @@ For each accepting chain, the tests additionally corrupt each certificate's
 signature in turn and require a signature-verification error. Rejecting chains
 must fail in the intended error category, not because of an unrelated
 unsupported algorithm, missing issuer, or certificate-decoding failure. The
-deliberately malformed IP SAN case specifically permits its ASN.1 decoding
-error. Existing signature-disabled unit tests remain useful isolation tests,
+deliberately malformed IP SAN case and the two cases with an empty
+`permittedSubtrees`/`excludedSubtrees` specifically permit their ASN.1
+decoding error. Existing signature-disabled unit tests remain useful isolation tests,
 but are not substituted for these signed chains.
 
 These are path-rule tests, not complete SPDM endpoint acceptance tests. The
@@ -65,10 +66,10 @@ runner does not evaluate upstream TLS peer-name or client/server EKU inputs.
 In particular, the core suite's missing-leaf-extension cases establish generic
 path behavior, not permission to omit mandatory SPDM leaf fields.
 
-The manifest classifies all 48 pinned `rfc5280::nc` cases: 46 supported and two
-requiring path discovery. Across the three suites, it classifies 81 cases:
-62 supported, 11 unsupported, and eight not applicable. It does not classify
-the entire 9,786-case upstream corpus.
+The manifest classifies all 55 pinned `rfc5280::nc` cases: 53 supported and two
+requiring path discovery. Across the three suites, it classifies 88 cases:
+69 supported, 11 unsupported, and eight not applicable. It does not classify
+the entire 9,807-case upstream corpus.
 
 Explicit skips include time-based acceptance, TLS-purpose EKU, alternate-path
 discovery, and CA-as-final-target cases. Unsupported entries include ML-DSA
@@ -103,8 +104,10 @@ Multi-key connections use the selected slot's certificate model from DIGESTS.
 Missing/invalid models and GenericCert in slot 0 are rejected. Single-key
 Responder connections use ALIAS_CERT_CAP; single-key Requester connections
 have no model flag, but DeviceCert/AliasCert have identical mandatory-field
-requirements. Existing leaf hardware-identity checks use the selected model,
-not a global Responder capability, in both 1.4 acceptance paths.
+requirements. Both directions share `SpdmContext::verify_peer_certificate_chain`,
+which applies the field profile to the supplied certificates only: a root
+omitted on the wire and taken from the provisioned trust anchors is not
+field-checked.
 
 Encapsulated DIGESTS uses MULTI_KEY_CONN_REQ for 1.4 encoding/decoding,
 retains packed per-slot metadata, and computes digests before encoding so
@@ -130,9 +133,9 @@ cargo test -p spdm_x509 test_spdm14
 cargo test -p spdmlib-test --test spdm14_certificate_fields
 ```
 
-Omitted-root/single-certificate handling, the full SPDM extension format, and
-the remaining algorithm cases in S05 remain follow-up work. Time decisions and
-deployment trust policy are unchanged.
+Single-certificate model restrictions and the remaining algorithm cases in S05
+remain follow-up work. Time decisions and deployment trust policy are
+unchanged.
 
 ### Peer-role EKU enforcement
 
@@ -245,27 +248,27 @@ algorithm or parsing failure must not stand in for the rule under test.
 | ID | Requirement and normative reference | Current evidence | Status and next cases |
 | --- | --- | --- | --- |
 | C01 | Certificates are DER-encoded X.509 v3; serial numbers are positive. DSP0274 10.7 and 10.9.2, Table 48. | The 1.4 field profile checks every certificate. [Native tests][spdm-validator]: `test_spdm14_version_and_serial_at_every_position` and `test_spdm14_der_boundaries_and_negative_serial` cover v1/v2, zero/negative serials, positive sign-padding, malformed DER, truncation, and trailing bytes. Both [acceptance paths][native-tests] invoke the profile. | **Partial.** Structural mutations isolate the field rule; extend signed per-position field vectors through both production paths. No earlier-revision conformance claim. |
-| C02 | A supplied chain has at least one certificate, is ordered toward the leaf, and each certificate after the first is signed by its predecessor. DSP0274 10.7. | [Chain tests][chain]: `test_verify_cert_chain_ecp256_real`, `test_verify_cert_chain_empty_rejected`; [validator tests][validator]: `test_validate_chain_wrong_order_rejected`, `test_validate_chain_issuer_mismatch_rejected`, `test_verify_signature_wrong_issuer_fails`; all accepting Limbo chains reject signature corruption at each position. | **Partial.** Extend signature mutations, missing/reordered intermediates, and depth-boundary cases through the root-to-leaf production adapter. |
-| C03 | The first supplied certificate may be the root or a certificate signed by the root. The final certificate authenticates the endpoint; single-certificate model restrictions apply. DSP0274 10.7. | [Chain validation][validator] verifies the final element of its reversed chain as self-signed; [requester acceptance][requester] requires the first supplied certificate to be self-issued. | **Gap.** Represent a separately supplied/provisioned root when omitted on the wire. Add permitted and forbidden single-certificate model/capability combinations. General-purpose unordered path building is not required for these ordered-chain cases. |
+| C02 | A supplied chain has at least one certificate, is ordered toward the leaf, and each certificate after the first is signed by its predecessor. DSP0274 10.7. | [Chain tests][chain]: `test_verify_cert_chain_ecp256_real`, `test_verify_cert_chain_empty_rejected`; [validator tests][validator]: `test_validate_chain_wrong_order_rejected`, `test_validate_chain_issuer_mismatch_rejected`, `test_verify_signature_wrong_issuer_fails`; all accepting Limbo chains reject signature corruption at each position. [Signed path tests][signed-path]: `signed_eku_placement_and_chain_ordering_vectors` rejects a reordered chain and a missing intermediate in both directions. | **Partial.** Extend signature mutations and depth-boundary cases through both production acceptance paths. |
+| C03 | The first supplied certificate may be the root or a certificate signed by the root. The final certificate authenticates the endpoint; single-certificate model restrictions apply. DSP0274 10.7. | [Shared peer chain verification][peer-chain] accepts a chain whose root is omitted on the wire, matching RootHash against the provisioned trust anchors. [Omitted-root tests][omitted-root] cover matching, mismatching, and unprovisioned anchors and first-certificate linkage in both directions. | **Partial.** Add permitted and forbidden single-certificate model/capability combinations. General-purpose unordered path building is not required for these ordered-chain cases. |
 | C04 | Intermediate and root certificates contain Basic Constraints with `cA=TRUE`. DSP0274 10.9.2, after Table 48; RFC 5280 4.2.1.9. | The 1.4 field profile requires the extension and `cA=TRUE`. [Native tests][spdm-validator]: `test_spdm14_issuer_field_matrix` isolates missing, malformed, and false-CA errors at root/intermediate positions. Generic X.509 validation retains its prior omission behavior. | **Partial.** Add signed missing/malformed issuer vectors through both acceptance paths and address extension criticality separately. Generic Limbo's missing-root exclusion is not a SPDM profile exemption. |
 | C05 | Leaf Basic Constraints is mandatory and has `cA=FALSE` for DeviceCert, AliasCert, and GenericCert. DSP0274 10.9.2, Table 48. | [Native tests][spdm-validator]: `test_spdm14_leaf_field_matrix` covers all three models, missing/malformed BC, `cA=TRUE`, and forbidden leaf path length. [Acceptance tests][native-tests] accept signed chains and reject the signed missing-BC leaf in both 1.4 directions, while preserving 1.0-1.3 behavior. | **Partial.** The production 1.4 checks are wired; extend the signed value/malformed matrix. Permissive legacy helper expectations are not 1.4 conformance tests. |
-| C06 | Leaf Key Usage is mandatory for DeviceCert/AliasCert, optional for GenericCert; if present it includes `digitalSignature`. DSP0274 10.9.2, Table 48. | The 1.4 profile enforces presence by the negotiated model and rejects `keyCertSign` on leaves. [Native tests][spdm-validator]: `test_spdm14_leaf_field_matrix` covers absent, malformed, correct, and incorrect KU for each model. [Acceptance tests][native-tests] exercise per-slot model selection in both directions. | **Partial.** Extend signed missing/incorrect KU vectors through both production acceptance paths; native field mutations do not prove cryptographic acceptance. |
-| C07 | CA Key Usage and path-length limits obey the applicable RFC 5280 rules, including self-issued handling. DSP0274 10.9.2 references RFC 5280; RFC 5280 4.2.1.3, 4.2.1.9, and 6.1. | [Validator][validator] checks issuer `keyCertSign` and counts non-self-issued intermediates for path length. `test_pathlen_x509_limbo_conformance` covers seven signed paths, including rollover and exceeded limits; the core suite rejects inconsistent root CA/Key Usage. | **Partial.** Add validly linked intermediate `keyCertSign` rejection vectors. Distinguish implementation depth limits from certificate path constraints; the upstream logical-depth cases remain explicitly unsupported. |
-| C08 | Process applicable critical extensions and reject malformed/duplicate extensions as required by RFC 5280. DSP0274 10.9.2; RFC 5280 4.2 and 6.1. | Core Limbo cases cover unknown critical extensions in the root, intermediate, and leaf, duplicate extensions, and non-critical AIA acceptance. [Validator tests][validator] include `test_duplicate_extension_oids_are_rejected_before_constraint_processing`. | **Partial.** Add malformed recognized-extension values at each position and extend coverage through the production SPDM acceptance flows. |
-| C09 | Enforce Name Constraints across the supplied path for each applicable name form. DSP0274 10.9.2; RFC 5280 4.2.1.10 and 6.1. | 46 signed Limbo cases plus [validator regressions][validator], including `test_every_present_name_is_checked_and_absent_forms_are_allowed`, `test_mailbox_constraints_require_exact_san_representation`, and `test_directory_constraint_comparison_errors_fail_closed`. | **Partial.** The signed cases now cover cumulative constraints, excluded precedence, self-issued boundaries, DNS/IP/directory/email names, and unsupported-name handling. Extend URI-specific signed cases and exercise the production acceptance flows. |
+| C06 | Leaf Key Usage is mandatory for DeviceCert/AliasCert, optional for GenericCert; if present it includes `digitalSignature`. DSP0274 10.9.2, Table 48. | The 1.4 profile enforces presence by the negotiated model; all versions reject leaf `keyCertSign` and a leaf path length. [Native tests][spdm-validator]: `test_spdm14_leaf_field_matrix` covers absent, malformed, correct, and incorrect KU for each model. [Acceptance tests][native-tests] exercise per-slot model selection in both directions; [signed path tests][signed-path] and [signed leaf tests][signed-leaf] reject a signed leaf without `digitalSignature`, with `keyCertSign`, or with a path length in both directions. | **Partial.** Extend signed missing-KU vectors through both production acceptance paths; native field mutations do not prove cryptographic acceptance. |
+| C07 | CA Key Usage and path-length limits obey the applicable RFC 5280 rules, including self-issued handling. DSP0274 10.9.2 references RFC 5280; RFC 5280 4.2.1.3, 4.2.1.9, and 6.1. | [Validator][validator] checks issuer `keyCertSign` and counts non-self-issued intermediates for path length. `test_pathlen_x509_limbo_conformance` covers seven signed paths, including rollover and exceeded limits; the core suite rejects inconsistent root CA/Key Usage. [Signed path tests][signed-path]: `signed_intermediate_missing_key_cert_sign_rejected_in_both_directions`. | **Partial.** Distinguish implementation depth limits from certificate path constraints; the upstream logical-depth cases remain explicitly unsupported. |
+| C08 | Process applicable critical extensions and reject malformed/duplicate extensions as required by RFC 5280. DSP0274 10.9.2; RFC 5280 4.2 and 6.1. | Core Limbo cases cover unknown critical extensions in the root, intermediate, and leaf, duplicate extensions, and non-critical AIA acceptance. [Validator tests][validator] include `test_duplicate_extension_oids_are_rejected_before_constraint_processing`. Basic Constraints, Key Usage, and EKU are decoded at every position whether or not critical; [signed extension tests][signed-extensions] reject malformed non-critical values in both directions. | **Partial.** Extend malformed recognized-extension values to every position and extension type through the production SPDM acceptance flows. |
+| C09 | Enforce Name Constraints across the supplied path for each applicable name form. DSP0274 10.9.2; RFC 5280 4.2.1.10 and 6.1. | 53 signed Limbo cases plus [validator regressions][validator], including `test_every_present_name_is_checked_and_absent_forms_are_allowed`, `test_mailbox_constraints_require_exact_san_representation`, and `test_directory_constraint_comparison_errors_fail_closed`. [Signed path tests][signed-path]: `signed_uri_and_dns_name_constraints_enforced_in_both_directions`. | **Partial.** The signed cases cover cumulative constraints, excluded precedence, self-issued boundaries, empty subtrees, DNS/IP/directory/email/URI names (including email and URI apex/subdomain boundaries), and unsupported-name handling. Extend IP/directory/email constraints through the production acceptance flows. |
 
 ### SPDM purpose, model, and integration
 
 | ID | Requirement and normative reference | Current evidence | Status and next cases |
 | --- | --- | --- | --- |
-| S01 | SPDM EKU OIDs identify Requester and Responder authentication; both may be present, and alternate OIDs are permissible. DSP0274 1.2/1.3 10.8.2.1 and 1.4 10.9.2.1. | `check_leaf_certificate` in [crypto][crypto] and the [acceptance matrix][native-tests] exercise signed matching/opposite/both/alternate OIDs in both directions across SPDM 1.0-1.4. The 1.4 [field tests][spdm-validator] reject malformed/empty EKU; helper tests permit absence. | **Partial.** Peer-role EKU is enforced independently of backend callbacks across both directions. Add signed absent-EKU end-entity and malformed/issuer-placement vectors; do not confuse field mutations with signed-path evidence. |
-| S02 | The optional SPDM extension is non-critical and follows the specified nested OID/value format. DSP0274 10.9.2.2. | [SPDM validator][spdm-validator] has an absent-extension test and a parser that also accepts bare OIDs and warns about unknown OIDs. | **Gap.** Add canonical nested encoding, critical-bit, empty-container, invalid OID, trailing-field, and OID-definition cases. Verify the production caller actually invokes the checks; helper availability is not integration coverage. |
-| S03 | Hardware Identity is recommended for DeviceCert/device CA, not universally mandatory; it is forbidden in alias certificates. Its definition value is absent. DSP0274 7.2.1.1 and 10.9.2.2.1. | [Acceptance tests][native-tests] verify alias leaf hardware-identity rejection in both 1.4 directions using the selected model; DeviceCert identity omission is not made mandatory there. The standalone [SPDM helper][spdm-validator] still has a mandatory DeviceCert expectation. | **Partial.** Reconcile that standalone helper with the recommendation. Test identity placement in the device CA and every alias certificate, not just the leaf, plus forbidden definition bytes. |
+| S01 | SPDM EKU OIDs identify Requester and Responder authentication; both may be present, and alternate OIDs are permissible. DSP0274 1.2/1.3 10.8.2.1 and 1.4 10.9.2.1. | `check_leaf_certificate` in [crypto][crypto] and the [acceptance matrix][native-tests] exercise signed matching/opposite/both/alternate OIDs in both directions across SPDM 1.0-1.4. [Signed path tests][signed-path] accept a signed leaf without EKU and check issuer EKU placement in both directions. The 1.4 [field tests][spdm-validator] reject malformed/empty EKU. | **Partial.** Peer-role EKU is enforced independently of backend callbacks across both directions. Add signed malformed-EKU vectors; do not confuse field mutations with signed-path evidence. |
+| S02 | The optional SPDM extension is non-critical and follows the specified nested OID/value format. DSP0274 10.9.2.2. | The strict [SPDM extension parser][spdm-validator] rejects critical extensions, bare OIDs, empty containers, extra fields, and trailing bytes; `Validator::validate_extensions` applies it to every certificate of a chain. | **Partial.** Add signed malformed SPDM extension vectors through both production acceptance paths. |
+| S03 | Hardware Identity is recommended for DeviceCert/device CA, not universally mandatory; it is forbidden in alias certificates. Its definition value is absent. DSP0274 7.2.1.1 and 10.9.2.2.1. | [Shared peer chain verification][peer-chain] applies the chain Hardware Identity rules of the selected slot model in both directions and all versions. [Hardware Identity tests][hwid-tests] accept a device CA with Hardware Identity, reject an alias leaf with it, accept DeviceCert with or without the SPDM extension, and use the multi-key slot model over ALIAS_CERT_CAP. | **Partial.** Add signed forbidden-definition-byte vectors and alias intermediate placement through both production acceptance paths. |
 | S04 | Certificate models depend on the slot and negotiated capabilities; GenericCert requires the applicable multi-key connection mode and is not allowed in slot 0. DSP0274 10.7. | Both 1.4 acceptance paths resolve the selected slot's model, reject missing/invalid multi-key models and GenericCert in slot 0, and distinguish Requester/Responder connection mode. [Acceptance tests][native-tests] cover slots 0/3, model values, asymmetric multi-key flags, and packed encapsulated DIGESTS metadata/hash roundtrips. | **Partial.** Add single-certificate restrictions and the remaining capability/model combinations. Single-key Requester model identity is not advertised by a capability flag. |
 | S05 | Validate certificate signatures and endpoint public-key compatibility at the appropriate algorithm-negotiation layer. DSP0274 10.4, 10.7, 10.9.2 Table 48, and 10.32.1. | A shared [key matcher][signature] checks classical/PQC identity, exact RSA sizes, named curves, and key encodings. Both [1.2+ acceptance paths][native-tests] use the peer's negotiated selection. A signed RSA-issued P-256 leaf proves independence from the issuer's signature family/hash; signatures remain verified. | **Partial.** Extend certificate-signature parameter vectors and the signed mixed-algorithm/PQC protocol matrix. Native key checks do not imply mathematical key validation or protocol support for every tested algorithm. |
-| S06 | Check certificate-chain framing and RootHash using the selected hash algorithm. DSP0274 10.7, Table 39; certificate retrieval in 10.9. | [Chain tests][chain] cover header parsing and hashing; [requester acceptance][requester] checks total length and root digest. [Retrieval tests][retrieval-tests] include `test_case0_send_receive_spdm_certificate` and `test_handle_spdm_certificate_partial_response`. | **Partial.** Add hash mismatch, wrong hash selection, incomplete/extra bytes, malformed lengths, and omitted-root cases through real certificate callbacks. Distinguish pre-1.4 framing from the 1.4 four-byte length. |
+| S06 | Check certificate-chain framing and RootHash using the selected hash algorithm. DSP0274 10.7, Table 39; certificate retrieval in 10.9. | [Chain tests][chain] cover header parsing and hashing; [shared peer chain verification][peer-chain] checks the Length field per version and the RootHash. [Framing tests][framing-tests]: `framing_and_root_hash_mismatches_are_rejected_in_both_directions`; [retrieval tests][retrieval-tests] include `test_case0_send_receive_spdm_certificate` and `test_handle_spdm_certificate_partial_response`. | **Partial.** Add wrong-hash-selection cases through every backend's certificate callback. |
 | S07 | Requester and Responder certificate retrieval exchange roles for mutual authentication. DSP0274 10.9.1. | [Acceptance tests][native-tests] run signed field/model, role-EKU, differing negotiated-curve, and mixed-issuer cases in both directions. Both directions check peer-role EKU; 1.2+ uses peer-role classical/PQC key selections; Requester multi-key DIGESTS metadata remains separately gated to 1.4. | **Partial.** Peer roles and selected key algorithms are wired for 1.2-1.4, with additional fields/leaf models for 1.4. Extend actual PQC protocol acceptance and the remaining capability combinations before claiming full symmetry. |
-| S08 | Establish trust in the root separately from verifying a chain's internal consistency. DSP0274 7.2.1.1 and 10.7; deployment trust provisioning is an explicit input. | [Requester][requester] and [encapsulated acceptance][encap-requester] compare provisioned roots when present and allow an unprovisioned mode. | **Partial.** Add matching/nonmatching/missing provisioned-root tests and name the deployment policy for each case. A valid RootHash or self-signature must not be reported as proof that a root is authorized. Do not change the unprovisioned policy as part of test expansion. |
+| S08 | Establish trust in the root separately from verifying a chain's internal consistency. DSP0274 7.2.1.1 and 10.7; deployment trust provisioning is an explicit input. | [Shared peer chain verification][peer-chain] compares provisioned roots when present and allows an unprovisioned mode. [Framing tests][framing-tests]: `root_trust_policy_provisioned_match_mismatch_and_unprovisioned_modes`; [omitted-root tests][omitted-root] cover the same policies for an omitted root. | **Partial.** A valid RootHash or self-signature must not be reported as proof that a root is authorized. Do not change the unprovisioned policy as part of test expansion. |
 | S09 | Results should be consistent for each backend's supported algorithm set. Test strategy for the preceding requirements, not a separate wire-protocol requirement. | The [shared backend matrix][role-backend-tests] runs signed EKU, classical key selection, mixed-issuer, and corruption cases through Ring, AWS-LC, and mbedTLS callbacks; AWS-LC also checks ML-DSA key matching and signatures. Generic Limbo still uses its test-only Ring backend. | **Partial.** Extend signature-parameter/PQC coverage across backends, reporting unsupported algorithms explicitly. |
 
 ### Explicit exclusions
@@ -287,16 +290,16 @@ algorithm or parsing failure must not stand in for the rule under test.
 
 ### Execution order and completion criteria
 
-1. The linear-path expansion for C02 and C07-C09 now contains 62 signed
-   cases with explicit exclusions. Remaining path-rule work includes URI
-   constraints and intermediate Key Usage vectors that can isolate the rule.
+1. The linear-path expansion for C02 and C07-C09 now contains 69 signed
+   cases with explicit exclusions, complemented by signed SPDM chains through
+   both production acceptance paths.
 2. The first native increment enforces C01 and C04-C06 fields for 1.4 in both
    production directions, with field-category matrices and signed acceptance
    regressions. Peer-role EKU and SPDM 1.2+ negotiated endpoint-key validation
    are covered across both directions and shared backend matrices. Extend signed
-   field/EKU vectors, then address C03 and remaining S01-S05 cases using
-   normative model/capability inputs rather than permissive compatibility
-   expectations.
+   field/EKU vectors, then address single-certificate chains (C03) and remaining
+   S01-S05 cases using normative model/capability inputs rather than permissive
+   compatibility expectations.
 3. Exercise S06-S08 through both production acceptance flows with real crypto
    callbacks, then run S09 against each supported backend.
 4. Produce a per-requirement result with accepting/rejecting case IDs, revision,
@@ -316,10 +319,15 @@ a testcase for an unrelated reason does not close a gap.
 [signature]: ../spdmlib/src/crypto/spdm_x509/src/x509/signature.rs
 [crypto]: ../spdmlib/src/crypto/mod.rs
 [ring-cert]: ../spdmlib/src/crypto/spdm_ring/cert_operation_impl.rs
-[requester]: ../spdmlib/src/requester/get_certificate_req.rs
-[encap-requester]: ../spdmlib/src/responder/encap_get_certificate.rs
+[peer-chain]: ../spdmlib/src/common/mod.rs
 [retrieval-tests]: ../test/spdmlib-test/src/requester_tests/get_certificate_req.rs
 [encap-tests]: ../test/spdmlib-test/src/responder_tests/encap_get_certificate.rs
 [limbo]: ../spdmlib/src/crypto/spdm_x509/src/x509/limbo.rs
 [native-tests]: ../test/spdmlib-test/tests/spdm14_certificate_fields.rs
+[signed-path]: ../test/spdmlib-test/tests/signed_cert_path.rs
+[signed-leaf]: ../test/spdmlib-test/tests/signed_cert_leaf.rs
+[signed-extensions]: ../test/spdmlib-test/tests/signed_cert_extensions.rs
+[omitted-root]: ../test/spdmlib-test/tests/cert_chain_omitted_root.rs
+[framing-tests]: ../test/spdmlib-test/tests/cert_chain_framing.rs
+[hwid-tests]: ../test/spdmlib-test/tests/spdm_cert_model_hwid.rs
 [role-backend-tests]: ../test/crypto_role_eku.inc.rs
