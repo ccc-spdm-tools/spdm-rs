@@ -20,6 +20,8 @@ python3 sh_script/update_x509_limbo.py /path/to/x509-limbo/limbo.json
 ```
 
 Use `--check` in automation to detect fixture drift without modifying files.
+The `x509-limbo fixtures` workflow runs the importer tests and this check
+against the pinned revision whenever the importer or fixtures change.
 For a standalone `limbo.json`, pass its verified commit using
 `--source-revision`. The importer rejects an unpinned or mismatched revision,
 missing testcase IDs, duplicate classifications, unknown statuses, and outputs
