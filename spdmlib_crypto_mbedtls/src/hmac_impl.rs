@@ -34,11 +34,18 @@ fn hmac_verify(
     message_digest: &SpdmDigestStruct,
 ) -> SpdmResult {
     let digest = hmac(base_hash_algo, key, data).ok_or(SPDM_STATUS_CRYPTO_ERROR)?;
-    if digest.as_ref() == message_digest.as_ref() {
+    if ct_eq(digest.as_ref(), message_digest.as_ref()) {
         Ok(())
     } else {
         Err(SPDM_STATUS_CRYPTO_ERROR)
     }
+}
+
+/// Compare the computed tag with the one the peer sent without stopping at the
+/// first differing byte, so the time taken does not tell the peer how much of a
+/// forged tag is right.
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
 #[cfg(test)]
@@ -70,5 +77,39 @@ mod tests {
 
         let digest = SpdmDigestStruct::from(hmac_256);
         hmac_verify(base_hash_algo, key.as_ref(), data, &digest).unwrap();
+    }
+
+    #[test]
+    fn test_case_hmac_verify_rejects_wrong_tag() {
+        let key = [0x0bu8; 20];
+        let data = b"spdm-rs mbedtls hmac test";
+        for base_hash_algo in [
+            SpdmBaseHashAlgo::TPM_ALG_SHA_256,
+            SpdmBaseHashAlgo::TPM_ALG_SHA_384,
+            SpdmBaseHashAlgo::TPM_ALG_SHA_512,
+        ] {
+            let tag = hmac(base_hash_algo, &key, data).unwrap();
+            assert!(hmac_verify(base_hash_algo, &key, data, &tag).is_ok());
+
+            // A tag that is right except for its last byte, and one that is
+            // right but short, are both rejected.
+            let mut last_byte_wrong = tag.clone();
+            last_byte_wrong.data[tag.data_size as usize - 1] ^= 0x01;
+            assert!(hmac_verify(base_hash_algo, &key, data, &last_byte_wrong).is_err());
+
+            let mut short = tag.clone();
+            short.data_size -= 1;
+            assert!(hmac_verify(base_hash_algo, &key, data, &short).is_err());
+        }
+    }
+
+    #[test]
+    fn test_case_ct_eq() {
+        assert!(ct_eq(&[], &[]));
+        assert!(ct_eq(&[1, 2, 3], &[1, 2, 3]));
+        assert!(!ct_eq(&[1, 2, 3], &[1, 2, 4]));
+        assert!(!ct_eq(&[0, 2, 3], &[1, 2, 3]));
+        assert!(!ct_eq(&[1, 2, 3], &[1, 2]));
+        assert!(!ct_eq(&[1, 2], &[1, 2, 3]));
     }
 }
