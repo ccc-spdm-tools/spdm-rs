@@ -116,3 +116,13 @@ jobs:
           # shellcheck disable=SC2086
           cargo run --release -p x509-limbo $FEATURES -- "$RUNNER_TEMP/limbo.json" \
             --revision "$LIMBO_REVISION" --baseline "test/x509-limbo/baseline/$BACKEND.json"
+
+      - name: Run every x509-limbo testcase with strict RFC 5280 validation
+        shell: bash
+        env:
+          FEATURES: ${{ matrix.features }}
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo run --release -p x509-limbo $FEATURES -- "$RUNNER_TEMP/limbo.json" --strict \
+            --revision "$LIMBO_REVISION" --baseline "test/x509-limbo/baseline/$BACKEND-strict.json"

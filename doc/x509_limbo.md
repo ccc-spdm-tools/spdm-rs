@@ -37,51 +37,76 @@ cargo run --release -p x509-limbo --no-default-features --features aws-lc -- \
 ```
 
 The run fails if any outcome differs from the baseline in either direction.
-After reviewing the change, rerun with `--update`. The `x509-limbo` workflow
-runs the harness for all three backends on every pull request.
+After reviewing the change, rerun with `--update`. With `--strict` the harness
+sets `ValidationOptions::strict_rfc5280` and compares with
+`test/x509-limbo/baseline/<backend>-strict.json`. The `x509-limbo` workflow
+runs both profiles for all three backends on every pull request.
 
 Each baseline lists by id every testcase that spdm-rs accepts although upstream
 expects a failure (`wrongly_accepted`), and every testcase that it rejects
 although upstream expects success (`wrongly_rejected`, with the error). An
 accepted testcase is only counted (`unmodelled`) when its expected failure
 needs an input that the harness does not evaluate: CRLs, a TLS peer name that
-is not in the leaf subjectAltName, or a certificate outside its validity at
-the upstream validation time.
+is not in the leaf subjectAltName, a TLS EKU that the leaf does not allow, an
+upstream `max_chain_depth`, or a certificate outside its validity at the
+upstream validation time.
+
+### Strict RFC 5280 profile
+
+`ValidationOptions::strict_rfc5280` (default from the `strict-rfc5280` feature
+of `spdm_x509`, also exposed by `spdmlib`) additionally enforces the
+requirements that RFC 5280 places on conforming CAs but that path validation
+(§6.1) does not check:
+
+- serial numbers that are positive and at most 20 octets (§4.1.2.2);
+- an AKI with a keyIdentifier in every certificate except self-issued ones,
+  and a non-critical AKI (§4.2.1.1);
+- an SKI in every CA certificate, and a non-critical SKI (§4.2.1.2);
+- critical Basic Constraints in every CA certificate, including the trust
+  anchor (§4.2.1.9, see #457);
+- critical Policy Constraints (§4.2.1.11);
+- no key establishment or encryption key usage for ML-DSA keys (RFC 9881 §5).
+
+The profile is off by default. The libspdm sample certificates in `test_key`
+use non-critical intermediate Basic Constraints and ML-DSA certificates that
+assert `keyEncipherment`, and an old public root with serial number zero
+(`online::fastly.com`) is rejected under it.
+
+### Results
 
 Results for all 9,807 testcases at `b12423782a`:
 
-| Backend | Match upstream | Unmodelled input | Wrongly accepted | Wrongly rejected |
-| --- | --- | --- | --- | --- |
-| Ring | 7,001 | 2,742 | 55 | 9 |
-| AWS-LC | 7,002 | 2,742 | 57 | 6 |
-| mbedTLS | 7,000 | 2,742 | 56 | 9 |
+| Backend | Profile | Match upstream | Unmodelled input | Wrongly accepted | Wrongly rejected |
+| --- | --- | --- | --- | --- | --- |
+| Ring | default | 7,009 | 2,745 | 44 | 9 |
+| Ring | strict | 7,021 | 2,744 | 32 | 10 |
+| AWS-LC | default | 7,010 | 2,745 | 46 | 6 |
+| AWS-LC | strict | 7,024 | 2,744 | 32 | 7 |
+| mbedTLS | default | 7,009 | 2,745 | 44 | 9 |
+| mbedTLS | strict | 7,021 | 2,744 | 32 | 10 |
 
 The unmodelled inputs are 2,713 TLS peer names (mostly BetterTLS Name
-Constraints testcases), 15 CRL testcases, and 14 expired or not-yet-valid
-certificates.
+Constraints testcases), 15 CRL testcases, 14 expired or not-yet-valid
+certificates, two upstream logical depth limits, and one TLS EKU.
 
-Wrongly accepted on every backend:
+Wrongly accepted under the default profile and fixed by the strict one: AKI/SKI
+presence and criticality (`rfc5280::aki`, `rfc5280::ski`), non-critical Policy
+Constraints (`rfc5280::pc::ica-noncritical-pc`), zero and over-long serial
+numbers (`rfc5280::serial`; the SPDM 1.4 profile rejects a zero serial), root
+Basic Constraints that are missing or non-critical, the AKI without a
+keyIdentifier in `webpki::aki::root-with-aki-missing-keyidentifier`, and, on
+AWS-LC, ML-DSA leaves that assert `keyAgreement` or `keyEncipherment`.
 
-- **Intermediates without Basic Constraints** (`bettertls::pathbuilding`,
-  6 testcases): an intermediate that asserts `keyCertSign` but has no Basic
-  Constraints is accepted as a CA (`Validator::verify_issuer_is_ca`). The SPDM
-  1.4 field profile rejects it.
-- **TLS EKU policy**: an intermediate restricted to `emailProtection`
-  (`bettertls::pathbuilding`, 6 testcases), and `rfc5280::eku::ee-wrong-eku`.
-- **RFC 5280 rules not enforced**: AKI/SKI presence and criticality
-  (`rfc5280::aki`, `rfc5280::ski`), non-critical policy constraints
-  (`rfc5280::pc::ica-noncritical-pc`), zero and over-long serial numbers
-  (`rfc5280::serial`; the SPDM 1.4 profile rejects a zero serial), and root
-  Basic Constraints that are missing or non-critical (see #457).
-- **Resource limits**: `pathological::nc-dos-1` and `nc-dos-2` expect the
-  verifier to stop after a bounded amount of Name Constraints work.
-- **Upstream logical depth**: `pathlen::max-chain-depth-*-exhausted` uses a
-  `max_chain_depth` input that the harness does not pass.
-- **Web PKI policy** (`webpki::*`, 27 testcases): AKI on roots, common-name
-  matching, EKU rules, forbidden key types and sizes, malformed AIA,
-  public-suffix wildcards, and SAN criticality.
+Wrongly accepted under both profiles, outside the scope of SPDM certificate
+validation:
 
-Wrongly rejected on every backend:
+- **TLS EKU chaining**: an intermediate restricted to `emailProtection`
+  (`bettertls::pathbuilding`, 6 testcases).
+- **Web PKI policy** (`webpki::*`, 27 testcases, 26 with the strict profile):
+  AKI on roots, common-name matching, EKU rules, forbidden key types and sizes,
+  malformed AIA, public-suffix wildcards, and SAN criticality.
+
+Wrongly rejected under both profiles, by SPDM policy:
 
 - A trust anchor that is not a self-signed root (`cve::cve-2024-0567`,
   `rfc5280::root-and-intermediate-swapped`).
@@ -91,18 +116,19 @@ Wrongly rejected on every backend:
   extension (`webpki::nc::nc-permits-dns-san-pattern`,
   `webpki::nc::permitted-dns-match-noncritical`).
 
-Backend differences:
+The Ring and mbedTLS backends do not verify ML-DSA themselves (mbedTLS
+dispatches it to a registered PQC verifier, which the harness does not
+register), so `rfc9881::ml-dsa-*` are wrongly rejected on them.
 
-- The Ring and mbedTLS backends do not verify ML-DSA themselves (mbedTLS
-  dispatches it to a registered PQC verifier, which the harness does not
-  register), so `rfc9881::ml-dsa-*` are wrongly rejected. AWS-LC verifies
-  them, but accepts ML-DSA leaves that assert
-  `keyAgreement` or `keyEncipherment` (`rfc9881::ml-dsa-44-key-agreement`,
-  `rfc9881::ml-dsa-44-key-encipherment`); on Ring and mbedTLS these are
-  rejected only because ML-DSA is unsupported.
-- mbedTLS accepts a 1,024-bit RSA root
-  (`webpki::forbidden-weak-rsa-key-in-root`); Ring and AWS-LC require at least
-  2,048 bits.
+Fixed in the validator and backends for every profile:
+
+- An intermediate must carry Basic Constraints with `cA=TRUE` (RFC 5280
+  §6.1.4(k)); `keyCertSign` alone no longer makes it a CA
+  (`bettertls::pathbuilding`, 6 testcases).
+- Name Constraints work is bounded to 250,000 name and subtree combinations per
+  chain (`pathological::nc-dos-1`, `nc-dos-2`).
+- The mbedTLS backend accepts only 2,048- to 8,192-bit RSA keys, like Ring and
+  AWS-LC (`webpki::forbidden-weak-rsa-key-in-root`).
 
 ## Curated fixtures
 
@@ -356,7 +382,7 @@ algorithm or parsing failure must not stand in for the rule under test.
 | C01 | Certificates are DER-encoded X.509 v3; serial numbers are positive. DSP0274 10.7 and 10.9.2, Table 48. | The 1.4 field profile checks every certificate. [Native tests][spdm-validator]: `test_spdm14_version_and_serial_at_every_position` and `test_spdm14_der_boundaries_and_negative_serial` cover v1/v2, zero/negative serials, positive sign-padding, malformed DER, truncation, and trailing bytes. Both [acceptance paths][native-tests] invoke the profile. | **Partial.** Structural mutations isolate the field rule; extend signed per-position field vectors through both production paths. No earlier-revision conformance claim. |
 | C02 | A supplied chain has at least one certificate, is ordered toward the leaf, and each certificate after the first is signed by its predecessor. DSP0274 10.7. | [Chain tests][chain]: `test_verify_cert_chain_ecp256_real`, `test_verify_cert_chain_empty_rejected`; [validator tests][validator]: `test_validate_chain_wrong_order_rejected`, `test_validate_chain_issuer_mismatch_rejected`, `test_verify_signature_wrong_issuer_fails`; all accepting Limbo chains reject signature corruption at each position. [Signed path tests][signed-path]: `signed_eku_placement_and_chain_ordering_vectors` rejects a reordered chain and a missing intermediate in both directions. | **Partial.** Extend signature mutations and depth-boundary cases through both production acceptance paths. |
 | C03 | The first supplied certificate may be the root or a certificate signed by the root. The final certificate authenticates the endpoint; single-certificate model restrictions apply. DSP0274 10.7. | [Shared peer chain verification][peer-chain] accepts a chain whose root is omitted on the wire, matching RootHash against the provisioned trust anchors. [Omitted-root tests][omitted-root] cover matching, mismatching, and unprovisioned anchors and first-certificate linkage in both directions. | **Partial.** Add permitted and forbidden single-certificate model/capability combinations. General-purpose unordered path building is not required for these ordered-chain cases. |
-| C04 | Intermediate and root certificates contain Basic Constraints with `cA=TRUE`. DSP0274 10.9.2, after Table 48; RFC 5280 4.2.1.9. | The 1.4 field profile requires the extension and `cA=TRUE`. [Native tests][spdm-validator]: `test_spdm14_issuer_field_matrix` isolates missing, malformed, and false-CA errors at root/intermediate positions. Generic X.509 validation retains its prior omission behavior. | **Partial.** Add signed missing/malformed issuer vectors through both acceptance paths and address extension criticality separately. Generic Limbo's missing-root exclusion is not a SPDM profile exemption. |
+| C04 | Intermediate and root certificates contain Basic Constraints with `cA=TRUE`. DSP0274 10.9.2, after Table 48; RFC 5280 4.2.1.9. | The 1.4 field profile requires the extension and `cA=TRUE`. [Native tests][spdm-validator]: `test_spdm14_issuer_field_matrix` isolates missing, malformed, and false-CA errors at root/intermediate positions. Generic X.509 validation requires Basic Constraints with `cA=TRUE` on every intermediate; the trust anchor may omit it unless `strict_rfc5280` is set, which also requires critical Basic Constraints on every CA. | **Partial.** Add signed missing/malformed issuer vectors through both acceptance paths and address extension criticality separately. Generic Limbo's missing-root exclusion is not a SPDM profile exemption. |
 | C05 | Leaf Basic Constraints is mandatory and has `cA=FALSE` for DeviceCert, AliasCert, and GenericCert. DSP0274 10.9.2, Table 48. | [Native tests][spdm-validator]: `test_spdm14_leaf_field_matrix` covers all three models, missing/malformed BC, `cA=TRUE`, and forbidden leaf path length. [Acceptance tests][native-tests] accept signed chains and reject the signed missing-BC leaf in both 1.4 directions, while preserving 1.0-1.3 behavior. | **Partial.** The production 1.4 checks are wired; extend the signed value/malformed matrix. Permissive legacy helper expectations are not 1.4 conformance tests. |
 | C06 | Leaf Key Usage is mandatory for DeviceCert/AliasCert, optional for GenericCert; if present it includes `digitalSignature`. DSP0274 10.9.2, Table 48. | The 1.4 profile enforces presence by the negotiated model; all versions reject leaf `keyCertSign` and a leaf path length. [Native tests][spdm-validator]: `test_spdm14_leaf_field_matrix` covers absent, malformed, correct, and incorrect KU for each model. [Acceptance tests][native-tests] exercise per-slot model selection in both directions; [signed path tests][signed-path] and [signed leaf tests][signed-leaf] reject a signed leaf without `digitalSignature`, with `keyCertSign`, or with a path length in both directions. | **Partial.** Extend signed missing-KU vectors through both production acceptance paths; native field mutations do not prove cryptographic acceptance. |
 | C07 | CA Key Usage and path-length limits obey the applicable RFC 5280 rules, including self-issued handling. DSP0274 10.9.2 references RFC 5280; RFC 5280 4.2.1.3, 4.2.1.9, and 6.1. | [Validator][validator] checks issuer `keyCertSign` and counts non-self-issued intermediates for path length. `test_pathlen_x509_limbo_conformance` covers seven signed paths, including rollover and exceeded limits; the core suite rejects inconsistent root CA/Key Usage. [Signed path tests][signed-path]: `signed_intermediate_missing_key_cert_sign_rejected_in_both_directions`. | **Partial.** Distinguish implementation depth limits from certificate path constraints; the upstream logical-depth cases remain explicitly unsupported. |
@@ -375,7 +401,7 @@ algorithm or parsing failure must not stand in for the rule under test.
 | S06 | Check certificate-chain framing and RootHash using the selected hash algorithm. DSP0274 10.7, Table 39; certificate retrieval in 10.9. | [Chain tests][chain] cover header parsing and hashing; [shared peer chain verification][peer-chain] checks the Length field per version and the RootHash. [Framing tests][framing-tests]: `framing_and_root_hash_mismatches_are_rejected_in_both_directions`; [retrieval tests][retrieval-tests] include `test_case0_send_receive_spdm_certificate` and `test_handle_spdm_certificate_partial_response`. | **Partial.** Add wrong-hash-selection cases through every backend's certificate callback. |
 | S07 | Requester and Responder certificate retrieval exchange roles for mutual authentication. DSP0274 10.9.1. | [Acceptance tests][native-tests] run signed field/model, role-EKU, differing negotiated-curve, and mixed-issuer cases in both directions. Both directions check peer-role EKU; 1.2+ uses peer-role classical/PQC key selections; Requester multi-key DIGESTS metadata remains separately gated to 1.4. | **Partial.** Peer roles and selected key algorithms are wired for 1.2-1.4, with additional fields/leaf models for 1.4. Extend actual PQC protocol acceptance and the remaining capability combinations before claiming full symmetry. |
 | S08 | Establish trust in the root separately from verifying a chain's internal consistency. DSP0274 7.2.1.1 and 10.7; deployment trust provisioning is an explicit input. | [Shared peer chain verification][peer-chain] compares provisioned roots when present and allows an unprovisioned mode. [Framing tests][framing-tests]: `root_trust_policy_provisioned_match_mismatch_and_unprovisioned_modes`; [omitted-root tests][omitted-root] cover the same policies for an omitted root. | **Partial.** A valid RootHash or self-signature must not be reported as proof that a root is authorized. Do not change the unprovisioned policy as part of test expansion. |
-| S09 | Results should be consistent for each backend's supported algorithm set. Test strategy for the preceding requirements, not a separate wire-protocol requirement. | The [shared backend matrix][role-backend-tests] runs signed EKU, classical key selection, mixed-issuer, and corruption cases through Ring, AWS-LC, and mbedTLS callbacks; AWS-LC also checks ML-DSA key matching and signatures. The [full-corpus harness](#full-corpus-harness) runs every x509-limbo testcase through the Ring, AWS-LC, and mbedTLS backends and records their differences. | **Partial.** Extend signature-parameter/PQC coverage across backends, reporting unsupported algorithms explicitly. Address the backend differences recorded by the harness: mbedTLS accepts a 1,024-bit RSA root, and AWS-LC accepts ML-DSA leaves with `keyAgreement`/`keyEncipherment`. |
+| S09 | Results should be consistent for each backend's supported algorithm set. Test strategy for the preceding requirements, not a separate wire-protocol requirement. | The [shared backend matrix][role-backend-tests] runs signed EKU, classical key selection, mixed-issuer, and corruption cases through Ring, AWS-LC, and mbedTLS callbacks; AWS-LC also checks ML-DSA key matching and signatures. The [full-corpus harness](#full-corpus-harness) runs every x509-limbo testcase through the Ring, AWS-LC, and mbedTLS backends and records their differences. | **Partial.** Extend signature-parameter/PQC coverage across backends, reporting unsupported algorithms explicitly. The harness records the remaining backend difference: only AWS-LC verifies ML-DSA. |
 
 ### Explicit exclusions
 

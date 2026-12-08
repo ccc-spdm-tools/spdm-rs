@@ -64,6 +64,9 @@ struct Testcase {
     expected_result: Outcome,
     expected_peer_name: Option<PeerName>,
     validation_time: Option<String>,
+    max_chain_depth: Option<usize>,
+    #[serde(default)]
+    extended_key_usage: Vec<String>,
     #[serde(default)]
     crls: Vec<String>,
 }
@@ -85,6 +88,8 @@ enum Outcome {
 struct Baseline {
     revision: String,
     backend: String,
+    /// Whether `ValidationOptions::strict_rfc5280` was set.
+    strict_rfc5280: bool,
     testcases: usize,
     /// Counts of wrongly accepted testcases that need an unmodelled input.
     unmodelled: BTreeMap<String, usize>,
@@ -104,17 +109,21 @@ struct Args {
     limbo: String,
     revision: String,
     baseline: String,
+    strict: bool,
     update: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
-    let usage = "usage: x509-limbo <limbo.json> --revision <sha> --baseline <file> [--update]";
+    let usage =
+        "usage: x509-limbo <limbo.json> --revision <sha> --baseline <file> [--strict] [--update]";
     let mut args = std::env::args().skip(1);
-    let (mut limbo, mut revision, mut baseline, mut update) = (None, None, None, false);
+    let (mut limbo, mut revision, mut baseline) = (None, None, None);
+    let (mut strict, mut update) = (false, false);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--revision" => revision = args.next(),
             "--baseline" => baseline = args.next(),
+            "--strict" => strict = true,
             "--update" => update = true,
             _ if limbo.is_none() && !arg.starts_with('-') => limbo = Some(arg),
             _ => return Err(usage.into()),
@@ -125,6 +134,7 @@ fn parse_args() -> Result<Args, String> {
             limbo,
             revision,
             baseline,
+            strict,
             update,
         }),
         _ => Err(usage.into()),
@@ -210,6 +220,10 @@ fn unmodelled_input(testcase: &Testcase, path: &[Certificate]) -> Option<&'stati
     if !testcase.crls.is_empty() {
         return Some("CRLs");
     }
+    // spdm-rs bounds the total number of certificates instead.
+    if testcase.max_chain_depth.is_some() {
+        return Some("logical intermediate depth limit");
+    }
     if let Some(time) = testcase.validation_time.as_deref().and_then(parse_time) {
         if path
             .iter()
@@ -219,6 +233,9 @@ fn unmodelled_input(testcase: &Testcase, path: &[Certificate]) -> Option<&'stati
         }
     }
     let leaf = decode(&testcase.peer_certificate).ok()?.1;
+    if !testcase.extended_key_usage.is_empty() && !leaf_allows_eku(&leaf, testcase) {
+        return Some("TLS extended key usage");
+    }
     match &testcase.expected_peer_name {
         Some(peer) if !leaf_has_name(&leaf, peer) => {
             Some("TLS peer name not in the leaf subjectAltName")
@@ -227,15 +244,37 @@ fn unmodelled_input(testcase: &Testcase, path: &[Certificate]) -> Option<&'stati
     }
 }
 
-/// Validate one leaf-to-root path as spdmlib accepts a peer chain.
-fn accept(entries: &[Entry], path: &[usize]) -> Result<(), String> {
-    let chain = CertificateChain::new(path.iter().map(|&i| entries[i].cert.clone()).collect());
-    let options = ValidationOptions {
-        check_time: false,
-        ..ValidationOptions::default().with_partial_chain()
+/// Whether a leaf EKU, when present, allows one of the upstream purposes.
+fn leaf_allows_eku(leaf: &Certificate, testcase: &Testcase) -> bool {
+    use spdm_x509::x509::extensions::{ExtendedKeyUsage, EXTENDED_KEY_USAGE};
+
+    let Some(ext) = leaf
+        .tbs_certificate
+        .extensions
+        .as_ref()
+        .and_then(|exts| exts.find(&EXTENDED_KEY_USAGE))
+    else {
+        return true;
     };
+    let Ok(eku) = ExtendedKeyUsage::from_extension(ext) else {
+        return false;
+    };
+    testcase.extended_key_usage.iter().any(|purpose| {
+        let oid = match purpose.as_str() {
+            "serverAuth" => "1.3.6.1.5.5.7.3.1",
+            "clientAuth" => "1.3.6.1.5.5.7.3.2",
+            "anyExtendedKeyUsage" => "2.5.29.37.0",
+            _ => return false,
+        };
+        der::asn1::ObjectIdentifier::new(oid).is_ok_and(|oid| eku.has_purpose(&oid))
+    })
+}
+
+/// Validate one leaf-to-root path as spdmlib accepts a peer chain.
+fn accept(entries: &[Entry], path: &[usize], options: &ValidationOptions) -> Result<(), String> {
+    let chain = CertificateChain::new(path.iter().map(|&i| entries[i].cert.clone()).collect());
     SpdmValidator::with_backend(backend::Backend)
-        .validate_chain(&chain, &options)
+        .validate_chain(&chain, options)
         .map_err(|e| format!("{e:?}"))?;
     spdmlib::crypto::check_leaf_certificate(&entries[path[0]].der, false, false)
         .map_err(|_| "check_leaf_certificate rejected the leaf".to_string())
@@ -243,7 +282,7 @@ fn accept(entries: &[Entry], path: &[usize]) -> Result<(), String> {
 
 struct Search<'a> {
     entries: &'a [Entry],
-    max_depth: usize,
+    options: ValidationOptions,
     steps: usize,
     first_error: Option<String>,
     accepted: Vec<usize>,
@@ -259,7 +298,7 @@ impl Search<'_> {
         let node = &self.entries[*path.last().unwrap()];
         if node.trusted {
             if is_self_issued(&node.cert) {
-                return match accept(self.entries, path) {
+                return match accept(self.entries, path, &self.options) {
                     Ok(()) => {
                         self.accepted = path.clone();
                         true
@@ -273,7 +312,7 @@ impl Search<'_> {
             // spdmlib only accepts a self-signed root as a provisioned anchor.
             self.note("trust anchor is not a self-signed root".into());
         }
-        if path.len() >= self.max_depth {
+        if path.len() >= self.options.max_chain_depth {
             self.note("no trusted root within the maximum chain depth".into());
             return false;
         }
@@ -298,7 +337,7 @@ impl Search<'_> {
     }
 }
 
-fn run(testcase: &Testcase) -> Result<Vec<Certificate>, String> {
+fn run(testcase: &Testcase, strict: bool) -> Result<Vec<Certificate>, String> {
     let (der, cert) =
         decode(&testcase.peer_certificate).map_err(|e| format!("peer certificate: {e}"))?;
     let mut entries = vec![Entry {
@@ -323,7 +362,11 @@ fn run(testcase: &Testcase) -> Result<Vec<Certificate>, String> {
 
     let mut search = Search {
         entries: &entries,
-        max_depth: ValidationOptions::default().max_chain_depth,
+        options: ValidationOptions {
+            check_time: false,
+            strict_rfc5280: strict,
+            ..ValidationOptions::default().with_partial_chain()
+        },
         steps: 0,
         first_error: None,
         accepted: Vec::new(),
@@ -371,6 +414,7 @@ fn main() -> ExitCode {
     let mut current = Baseline {
         revision: args.revision.clone(),
         backend: backend::NAME.into(),
+        strict_rfc5280: args.strict,
         testcases: limbo.testcases.len(),
         unmodelled: BTreeMap::new(),
         wrongly_accepted: BTreeSet::new(),
@@ -380,7 +424,7 @@ fn main() -> ExitCode {
     for testcase in &limbo.testcases {
         let counts = by_namespace.entry(namespace(&testcase.id)).or_default();
         counts.0 += 1;
-        match (run(testcase), testcase.expected_result) {
+        match (run(testcase, args.strict), testcase.expected_result) {
             (Ok(path), Outcome::Failure) => match unmodelled_input(testcase, &path) {
                 Some(input) => {
                     *current.unmodelled.entry(input.into()).or_default() += 1;
@@ -401,9 +445,10 @@ fn main() -> ExitCode {
     let unmodelled: usize = current.unmodelled.values().sum();
     let diverging = current.wrongly_accepted.len() + current.wrongly_rejected.len();
     println!(
-        "x509-limbo {} ({} backend): {} testcases, {} match upstream, {} accepted for an unmodelled input, {} wrongly accepted, {} wrongly rejected",
+        "x509-limbo {} ({} backend{}): {} testcases, {} match upstream, {} accepted for an unmodelled input, {} wrongly accepted, {} wrongly rejected",
         args.revision,
         backend::NAME,
+        if args.strict { ", strict RFC 5280" } else { "" },
         current.testcases,
         current.testcases - unmodelled - diverging,
         unmodelled,
@@ -437,10 +482,18 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if baseline.revision != current.revision || baseline.backend != current.backend {
+    if baseline.revision != current.revision
+        || baseline.backend != current.backend
+        || baseline.strict_rfc5280 != current.strict_rfc5280
+    {
         eprintln!(
-            "error: baseline is for {} ({}), not {} ({})",
-            baseline.revision, baseline.backend, current.revision, current.backend
+            "error: baseline is for {} ({}, strict {}), not {} ({}, strict {})",
+            baseline.revision,
+            baseline.backend,
+            baseline.strict_rfc5280,
+            current.revision,
+            current.backend,
+            current.strict_rfc5280
         );
         return ExitCode::FAILURE;
     }
