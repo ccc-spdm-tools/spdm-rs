@@ -238,6 +238,43 @@ impl SpdmContext {
         }
     }
 
+    /// Check the DSP0274 1.4.0 Table 48 mandatory fields of every supplied
+    /// certificate of slot `slot_id`. Earlier versions are not checked.
+    fn check_peer_certificate_fields(
+        &self,
+        certs: &[u8],
+        slot_id: u8,
+        is_requester_cert: bool,
+    ) -> SpdmResult {
+        use spdm_x509::x509::spdm_validator::{
+            validate_spdm14_certificate_chain_fields, SpdmCertificateModel,
+        };
+
+        if self.negotiate_info.spdm_version_sel < SpdmVersion::SpdmVersion14 {
+            return Ok(());
+        }
+        let model = match self.peer_cert_model(slot_id, is_requester_cert) {
+            SpdmCertificateModelType::SpdmCertModelTypeDeviceCert => {
+                SpdmCertificateModel::DeviceCert
+            }
+            SpdmCertificateModelType::SpdmCertModelTypeAliasCert => SpdmCertificateModel::AliasCert,
+            SpdmCertificateModelType::SpdmCertModelTypeGenericCert if slot_id != 0 => {
+                SpdmCertificateModel::GenericCert
+            }
+            _ => {
+                error!(
+                    "Missing or invalid peer certificate model for slot {}\n",
+                    slot_id
+                );
+                return Err(SPDM_STATUS_INVALID_CERT);
+            }
+        };
+        validate_spdm14_certificate_chain_fields(certs, model).map_err(|e| {
+            error!("SPDM 1.4 peer certificate fields failed: {:?}\n", e);
+            SPDM_STATUS_INVALID_CERT
+        })
+    }
+
     /// Verify `peer_info.peer_cert_chain_temp`, the certificate chain the peer
     /// returned for slot `slot_id` in GET_CERTIFICATE (`is_requester_cert ==
     /// false`) or in the encapsulated GET_CERTIFICATE (`is_requester_cert ==
@@ -281,6 +318,7 @@ impl SpdmContext {
 
         let wire_root_hash = &peer_cert_chain.data[4..(4 + hash_size)];
         let certs = &peer_cert_chain.data[(4 + hash_size)..total_len];
+        self.check_peer_certificate_fields(certs, slot_id, is_requester_cert)?;
 
         let (asym_sel, pqc_sel) = if is_requester_cert {
             (
@@ -349,14 +387,36 @@ impl SpdmContext {
             warn!("No trust anchor provisioned - cert chain authority not verified\n");
         }
 
-        if crypto::cert_operation::verify_cert_chain(
-            full_chain.as_deref().unwrap_or(certs),
-            asym_sel,
-            pqc_sel,
-            self.negotiate_info.base_hash_sel,
-        )
-        .is_err()
-        {
+        // From SPDM 1.2 the leaf key must match the peer's negotiated
+        // algorithm; issuer signatures need not use that algorithm or hash.
+        let verification = if self.negotiate_info.spdm_version_sel >= SpdmVersion::SpdmVersion12 {
+            spdm_x509::x509::spdm_validator::validate_spdm_certificate_chain_algorithms(
+                certs,
+                asym_sel.bits(),
+                pqc_sel.bits(),
+            )
+            .map_err(|e| {
+                error!(
+                    "Peer leaf key does not match the negotiated algorithm: {:?}\n",
+                    e
+                );
+                SPDM_STATUS_INVALID_CERT
+            })?;
+            crypto::cert_operation::verify_cert_chain(
+                full_chain.as_deref().unwrap_or(certs),
+                SpdmBaseAsymAlgo::empty(),
+                SpdmPqcAsymAlgo::empty(),
+                SpdmBaseHashAlgo::empty(),
+            )
+        } else {
+            crypto::cert_operation::verify_cert_chain(
+                full_chain.as_deref().unwrap_or(certs),
+                asym_sel,
+                pqc_sel,
+                self.negotiate_info.base_hash_sel,
+            )
+        };
+        if verification.is_err() {
             error!("cert_chain verification - fail!\n");
             return Err(SPDM_STATUS_INVALID_CERT);
         }

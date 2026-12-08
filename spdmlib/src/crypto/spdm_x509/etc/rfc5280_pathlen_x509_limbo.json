@@ -1,0 +1,204 @@
+{
+  "source": {
+    "repository": "https://github.com/C2SP/x509-limbo",
+    "revision": "b12423782a88abead01141fa6582254e3eb49e74",
+    "license": "Apache-2.0"
+  },
+  "testcases": [
+    {
+      "id": "pathlen::ee-with-intermediate-pathlen-0",
+      "conflicts_with": [],
+      "features": [],
+      "importance": "undetermined",
+      "description": "Produces the following **valid** chain:\n\n```\nroot -> intermediate (pathlen:0) -> EE\n```\n\nThis is a \"trivial\" verification: the intermediate has a `pathlen:0`\nconstraint, but the leaf is an end entity and is therefore allowed.",
+      "validation_kind": "SERVER",
+      "trusted_certs": [
+        "-----BEGIN CERTIFICATE-----\nMIIBjjCCATWgAwIBAgIUDKxm0G160iXKB1B+m2AIr7ATrlIwCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPeDUwOS1saW1iby1yb290MCAXDTcwMDEwMTAwMDAwMVoYDzI5\nNjkwNTAzMDAwMDAxWjAaMRgwFgYDVQQDDA94NTA5LWxpbWJvLXJvb3QwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAAT0hli2LfLsDwXUg+LgCxosG3VECv9sMD73Fa/a\nyFlCqkPdR1xTBg9No9wHgNmEJX8pUZoM/Yrv65C8ak5yx8r0o1cwVTAPBgNVHRMB\nAf8EBTADAQH/MAsGA1UdDwQEAwIBBjAWBgNVHREEDzANggtleGFtcGxlLmNvbTAd\nBgNVHQ4EFgQUfbxz+38oM7/5qJQ8oLBNF1E0yEswCgYIKoZIzj0EAwIDRwAwRAIg\nWVii0FpbqbNbawsRJgPML/CTITNtSrrUhLSuA4gy1+QCICYoSeVRuiCyoogolz2Q\nCIKxfVV22/rrDvd2arRVzAyf\n-----END CERTIFICATE-----\n"
+      ],
+      "untrusted_intermediates": [
+        "-----BEGIN CERTIFICATE-----\nMIICADCCAaWgAwIBAgIUB4mcv/JmbGAAYoNHshlU11Tisj4wCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPeDUwOS1saW1iby1yb290MCAXDTcwMDEwMTAwMDAwMVoYDzI5\nNjkwNTAzMDAwMDAxWjBmMTgwNgYDVQQLDC83MjM1MjU3MzgwMTQ1NDI3NDYyODc4\nMDg5OTY4MTM1NzQ0NjI0MTMwMzM3NTQ0MjEqMCgGA1UEAwwheDUwOS1saW1iby1p\nbnRlcm1lZGlhdGUtcGF0aGxlbi0wMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE\nluUrRS7XpVCoFKUU8FYxrf1ZUmZ69ZO8paEoNjRLjldjgIbibNEMXsDIPyvAgAmH\nd2Fm7IdS6bJreWPZLGs+tKN7MHkwEgYDVR0TAQH/BAgwBgEB/wIBADALBgNVHQ8E\nBAMCAgQwFgYDVR0RBA8wDYILZXhhbXBsZS5jb20wHwYDVR0jBBgwFoAUfbxz+38o\nM7/5qJQ8oLBNF1E0yEswHQYDVR0OBBYEFMkM8C4P1lh4gC2H9c/C+Mi5yI6LMAoG\nCCqGSM49BAMCA0kAMEYCIQCykTLDIy5o07YMUKZCi6y3pP8WZZNJj6SP12infKLF\nyQIhAInYDb0X+e0rooRhoa8ivxZx1ie9LSS9Szgcwx4SiKKi\n-----END CERTIFICATE-----\n"
+      ],
+      "peer_certificate": "-----BEGIN CERTIFICATE-----\nMIIB/DCCAaKgAwIBAgIUFTjLmR+oY8N/9wMEXiyf1txfWA0wCgYIKoZIzj0EAwIw\nZjE4MDYGA1UECwwvNzIzNTI1NzM4MDE0NTQyNzQ2Mjg3ODA4OTk2ODEzNTc0NDYy\nNDEzMDMzNzU0NDIxKjAoBgNVBAMMIXg1MDktbGltYm8taW50ZXJtZWRpYXRlLXBh\ndGhsZW4tMDAgFw03MDAxMDEwMDAwMDFaGA8yOTY5MDUwMzAwMDAwMVowFjEUMBIG\nA1UEAwwLZXhhbXBsZS5jb20wWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATY/LuK\nfLLnM7DklN8qkqeofQYDBSUj6C5n1jQr8UhziROp8eyYpQQfYyr6OOZR8GpvdS2X\nwWdOsITBZrJEgZS9o3wwejAdBgNVHQ4EFgQUtuMYeJhOWz+mD02uhOE6zRt/HmMw\nHwYDVR0jBBgwFoAUyQzwLg/WWHiALYf1z8L4yLnIjoswCwYDVR0PBAQDAgeAMBMG\nA1UdJQQMMAoGCCsGAQUFBwMBMBYGA1UdEQQPMA2CC2V4YW1wbGUuY29tMAoGCCqG\nSM49BAMCA0gAMEUCIQC5FPd71oJH5+CjwSm8jUEvxFRBt1NFLMdaXBKFK3VduQIg\nZ8BwdCN/myx4GUTx1vQfywiiiLbhNXLSLHArvoXHXAk=\n-----END CERTIFICATE-----\n",
+      "validation_time": null,
+      "signature_algorithms": [],
+      "key_usage": [],
+      "extended_key_usage": [],
+      "expected_result": "SUCCESS",
+      "expected_peer_name": {
+        "kind": "DNS",
+        "value": "example.com"
+      },
+      "expected_peer_names": [],
+      "max_chain_depth": null,
+      "crls": []
+    },
+    {
+      "id": "pathlen::ee-with-intermediate-pathlen-1",
+      "conflicts_with": [],
+      "features": [],
+      "importance": "undetermined",
+      "description": "Produces the following **valid** chain:\n\n```\nroot -> intermediate (pathlen:1) -> EE\n```\n\nThis is a \"trivial\" verification: the intermediate has a `pathlen:1`\nconstraint, but the leaf is an end entity and is therefore allowed.",
+      "validation_kind": "SERVER",
+      "trusted_certs": [
+        "-----BEGIN CERTIFICATE-----\nMIIBjzCCATWgAwIBAgIUbzCnJnA+CjxWxNHQhXmrDkfWdbowCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPeDUwOS1saW1iby1yb290MCAXDTcwMDEwMTAwMDAwMVoYDzI5\nNjkwNTAzMDAwMDAxWjAaMRgwFgYDVQQDDA94NTA5LWxpbWJvLXJvb3QwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAAQlVTfrs2DbJ3pJsjT/1wz5X/dfIOUSZSgHBH6T\nDl4a3WgHtx4kBWIqGjPKgJaBfm2XXSEDC9v0uRk83UHpSE0uo1cwVTAPBgNVHRMB\nAf8EBTADAQH/MAsGA1UdDwQEAwIBBjAWBgNVHREEDzANggtleGFtcGxlLmNvbTAd\nBgNVHQ4EFgQUexyZWyTDuOwTR7Qoei24XZNcSjYwCgYIKoZIzj0EAwIDSAAwRQIh\nAKIK94mN7YqzhCHm2CifkYTmQvo9nKI7qNyssJ8CGIZjAiAt6U78YMvdU4tNerIN\nvO7t8bWLFepwXVp4K4QqvH1BRw==\n-----END CERTIFICATE-----\n"
+      ],
+      "untrusted_intermediates": [
+        "-----BEGIN CERTIFICATE-----\nMIICATCCAaagAwIBAgIUSCNiiLkGtLN8Prwcjjo4kBVNUFkwCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPeDUwOS1saW1iby1yb290MCAXDTcwMDEwMTAwMDAwMVoYDzI5\nNjkwNTAzMDAwMDAxWjBnMTkwNwYDVQQLDDA2MzQ3ODI5NzIxNjI2NTE4Njk1OTUz\nMDM0NTgyODkyOTA0ODA3NTAwMTQzOTU4MzQxKjAoBgNVBAMMIXg1MDktbGltYm8t\naW50ZXJtZWRpYXRlLXBhdGhsZW4tMTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IA\nBFb70bhO4G0spu4VFmmlJGEZdQ1UOcjuLiHczo87i15ntC5oDsIsUrTNmm90speD\nukiCoDo7hvynHJR65lUR5lmjezB5MBIGA1UdEwEB/wQIMAYBAf8CAQEwCwYDVR0P\nBAQDAgIEMBYGA1UdEQQPMA2CC2V4YW1wbGUuY29tMB8GA1UdIwQYMBaAFHscmVsk\nw7jsE0e0KHotuF2TXEo2MB0GA1UdDgQWBBTk91AOfVnA2YtDrXdXR7b3JqHaaDAK\nBggqhkjOPQQDAgNJADBGAiEA7Ho994C4DqPiTLRHn0+Zt2XhFTzhTNAz3Fr8+jMn\n/o0CIQDqbONQMnjbE/CrQiTgYrp9HJPAHlBM2jRysaTwC6FJxw==\n-----END CERTIFICATE-----\n"
+      ],
+      "peer_certificate": "-----BEGIN CERTIFICATE-----\nMIIB/TCCAaOgAwIBAgIUYZ7BDPOO4Be5kk4sSZp0edemkiIwCgYIKoZIzj0EAwIw\nZzE5MDcGA1UECwwwNjM0NzgyOTcyMTYyNjUxODY5NTk1MzAzNDU4Mjg5MjkwNDgw\nNzUwMDE0Mzk1ODM0MSowKAYDVQQDDCF4NTA5LWxpbWJvLWludGVybWVkaWF0ZS1w\nYXRobGVuLTEwIBcNNzAwMTAxMDAwMDAxWhgPMjk2OTA1MDMwMDAwMDFaMBYxFDAS\nBgNVBAMMC2V4YW1wbGUuY29tMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQzGr\nUyYTXxNGrWz5PrEh+5AA5p3dvokKtj9fB+bOsVdU+t5pCCopLFEHIOTpoXh+JrlC\nwootQVzPmxG6EUOmd6N8MHowHQYDVR0OBBYEFNM2/LrSWzUCGgfczfu2kAOFOGfY\nMB8GA1UdIwQYMBaAFOT3UA59WcDZi0Otd1dHtvcmodpoMAsGA1UdDwQEAwIHgDAT\nBgNVHSUEDDAKBggrBgEFBQcDATAWBgNVHREEDzANggtleGFtcGxlLmNvbTAKBggq\nhkjOPQQDAgNIADBFAiEAvS15jnso31X77vClfT+3MRY6LsKuOD+QrRxhJXST1CIC\nIBn47DKLvQ/6J+wrAjzbj0fXkaP3eeStzqEo36c9E0Ug\n-----END CERTIFICATE-----\n",
+      "validation_time": null,
+      "signature_algorithms": [],
+      "key_usage": [],
+      "extended_key_usage": [],
+      "expected_result": "SUCCESS",
+      "expected_peer_name": {
+        "kind": "DNS",
+        "value": "example.com"
+      },
+      "expected_peer_names": [],
+      "max_chain_depth": null,
+      "crls": []
+    },
+    {
+      "id": "pathlen::ee-with-intermediate-pathlen-2",
+      "conflicts_with": [],
+      "features": [],
+      "importance": "undetermined",
+      "description": "Produces the following **valid** chain:\n\n```\nroot -> intermediate (pathlen:2) -> EE\n```\n\nThis is a \"trivial\" verification: the intermediate has a `pathlen:2`\nconstraint, but the leaf is an end entity and is therefore allowed.",
+      "validation_kind": "SERVER",
+      "trusted_certs": [
+        "-----BEGIN CERTIFICATE-----\nMIIBjzCCATWgAwIBAgIUcKD0fF8MCDMYVrl/VJwscmLSS6EwCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPeDUwOS1saW1iby1yb290MCAXDTcwMDEwMTAwMDAwMVoYDzI5\nNjkwNTAzMDAwMDAxWjAaMRgwFgYDVQQDDA94NTA5LWxpbWJvLXJvb3QwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAATbDY0jvMKJsdnLrS519aFa2y178claso65uiah\n5rKgHvn+gcqKk8c+sqqDQQprFAWz0ibQ3wtq1KNHxxw4LM0Co1cwVTAPBgNVHRMB\nAf8EBTADAQH/MAsGA1UdDwQEAwIBBjAWBgNVHREEDzANggtleGFtcGxlLmNvbTAd\nBgNVHQ4EFgQUByVor62axvJwfINuJ9S9KBptGIIwCgYIKoZIzj0EAwIDSAAwRQIh\nAJGWziXGxZP09kDF65qSAXRJ40reD+oeiOir/+6hOnd/AiB5rumEVY8U+qEMSlTW\nu0SLg2EbQHxBoHJXJ6uNZK1jHQ==\n-----END CERTIFICATE-----\n"
+      ],
+      "untrusted_intermediates": [
+        "-----BEGIN CERTIFICATE-----\nMIICADCCAaagAwIBAgIUFImWrItn4TSBmKF/IFPOQGVp2/UwCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPeDUwOS1saW1iby1yb290MCAXDTcwMDEwMTAwMDAwMVoYDzI5\nNjkwNTAzMDAwMDAxWjBnMTkwNwYDVQQLDDA2NDI5OTYzODMyODMxNTQ5MDc1ODI2\nMjQxMDIwNjgwMDc5MDg4NDk4MjY4MTA3ODUxKjAoBgNVBAMMIXg1MDktbGltYm8t\naW50ZXJtZWRpYXRlLXBhdGhsZW4tMjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IA\nBIhZzICf8EPmSly8RaSwV2WhyKDcdYWY04QgX6fqrv9fimPbXlnVHpyzmGEGWcDT\nguPmZYnvw2hV9U12blAVCF6jezB5MBIGA1UdEwEB/wQIMAYBAf8CAQIwCwYDVR0P\nBAQDAgIEMBYGA1UdEQQPMA2CC2V4YW1wbGUuY29tMB8GA1UdIwQYMBaAFAclaK+t\nmsbycHyDbifUvSgabRiCMB0GA1UdDgQWBBRhaEzcD3fjl1QQl0CUqi80/mMpVzAK\nBggqhkjOPQQDAgNIADBFAiEA1Gycx4B711uacusx0KxRqx+dNgMMoe3qpqwqIY/P\nayICIB2kVGUb1zq5IYL7PZpGv6+jga3XTPITn3XzdpIiTvxL\n-----END CERTIFICATE-----\n"
+      ],
+      "peer_certificate": "-----BEGIN CERTIFICATE-----\nMIIB/TCCAaOgAwIBAgIUQaHw3dQpKZha56zi/5COVWyrfg8wCgYIKoZIzj0EAwIw\nZzE5MDcGA1UECwwwNjQyOTk2MzgzMjgzMTU0OTA3NTgyNjI0MTAyMDY4MDA3OTA4\nODQ5ODI2ODEwNzg1MSowKAYDVQQDDCF4NTA5LWxpbWJvLWludGVybWVkaWF0ZS1w\nYXRobGVuLTIwIBcNNzAwMTAxMDAwMDAxWhgPMjk2OTA1MDMwMDAwMDFaMBYxFDAS\nBgNVBAMMC2V4YW1wbGUuY29tMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEVTsK\nsLYNEtEBK9+5KLr/uoR/enQ3AgSUc8WZXlJKskO4a9HWMSCzCwGRjrPuC7pPEnSd\nOPC8cVj75DAD8hJIUaN8MHowHQYDVR0OBBYEFHoH9UHhOcTln2fX0/uV94meW03T\nMB8GA1UdIwQYMBaAFGFoTNwPd+OXVBCXQJSqLzT+YylXMAsGA1UdDwQEAwIHgDAT\nBgNVHSUEDDAKBggrBgEFBQcDATAWBgNVHREEDzANggtleGFtcGxlLmNvbTAKBggq\nhkjOPQQDAgNIADBFAiAYu2Wb5G3ETa3q+yAIv5Qwsu6wOg+6+ZPj0Gw1tAMxYgIh\nAP9EgAwFsEbIjo5JA9Y7EuGjV3iNj/p5+EH3y78qygiC\n-----END CERTIFICATE-----\n",
+      "validation_time": null,
+      "signature_algorithms": [],
+      "key_usage": [],
+      "extended_key_usage": [],
+      "expected_result": "SUCCESS",
+      "expected_peer_name": {
+        "kind": "DNS",
+        "value": "example.com"
+      },
+      "expected_peer_names": [],
+      "max_chain_depth": null,
+      "crls": []
+    },
+    {
+      "id": "pathlen::intermediate-violates-pathlen-0",
+      "conflicts_with": [],
+      "features": [],
+      "importance": "undetermined",
+      "description": "Produces the following **invalid** chain:\n\n```\nroot -> intermediate (pathlen:0) -> intermediate (pathlen:0) -> EE\n```\n\nThis violates the first intermediate's `pathlen:0` constraint,\nwhich requires that any subsequent certificate be an end-entity and not\na CA itself.",
+      "validation_kind": "SERVER",
+      "trusted_certs": [
+        "-----BEGIN CERTIFICATE-----\nMIIBjzCCATWgAwIBAgIUHyH29WkLuu++gWY0jMDV1V7IXGgwCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPeDUwOS1saW1iby1yb290MCAXDTcwMDEwMTAwMDAwMVoYDzI5\nNjkwNTAzMDAwMDAxWjAaMRgwFgYDVQQDDA94NTA5LWxpbWJvLXJvb3QwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAAQwRHWYgFm0ucNouH35M8kJmLAJd/zWKa3VCVqL\n4tHlDbre/UjbHuQeP/1DkTnNJwfw13SsJV1oV5c1mpk8KE0Mo1cwVTAPBgNVHRMB\nAf8EBTADAQH/MAsGA1UdDwQEAwIBBjAWBgNVHREEDzANggtleGFtcGxlLmNvbTAd\nBgNVHQ4EFgQUx0yvZI2Pav2TpyIKjDvWlTCSzCYwCgYIKoZIzj0EAwIDSAAwRQIg\nPdnt+sFYotGWJY5nVGGElZHmFnHiDCEB2RGdO3nSpZwCIQDlrFVYTR/Og/HugcwB\n3ILJfuyNUAhefM4IWSraGOHGnw==\n-----END CERTIFICATE-----\n"
+      ],
+      "untrusted_intermediates": [
+        "-----BEGIN CERTIFICATE-----\nMIICADCCAaagAwIBAgIUBt8WgPR07N7njeYNOcz7uRMmGpgwCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPeDUwOS1saW1iby1yb290MCAXDTcwMDEwMTAwMDAwMVoYDzI5\nNjkwNTAzMDAwMDAxWjBnMTkwNwYDVQQLDDAxNzc3MzYxNTE2MTgyMzk0OTA4MTEw\nMzI1MTI3NDcwMjA0ODg3MjUyNDI2MDA1NTIxKjAoBgNVBAMMIXg1MDktbGltYm8t\naW50ZXJtZWRpYXRlLXBhdGhsZW4tMDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IA\nBF/QRdPm4mCTRKub/5ckDbjscOhYUdfcNwkgyKXff1BybpdM0cup83V1BOJgNtIy\nEk5iuKh+M4X252WST8Exy6+jezB5MBIGA1UdEwEB/wQIMAYBAf8CAQAwCwYDVR0P\nBAQDAgIEMBYGA1UdEQQPMA2CC2V4YW1wbGUuY29tMB8GA1UdIwQYMBaAFMdMr2SN\nj2r9k6ciCow71pUwkswmMB0GA1UdDgQWBBQDn5biQuoVmChDERxT4HoqHTUfazAK\nBggqhkjOPQQDAgNIADBFAiEA0mxEZ0TGAuJBBJOOOs3iSDXz5Nk/LKhk4yAAYEiP\nniwCIEaEGaUyuV4q3tiCCncEMIXWnD+XPS0STPrY0dsylfx2\n-----END CERTIFICATE-----\n",
+        "-----BEGIN CERTIFICATE-----\nMIICTTCCAfKgAwIBAgIUIC7ci0ylGPXYL4TQLTEL8ENO1tQwCgYIKoZIzj0EAwIw\nZzE5MDcGA1UECwwwMTc3NzM2MTUxNjE4MjM5NDkwODExMDMyNTEyNzQ3MDIwNDg4\nNzI1MjQyNjAwNTUyMSowKAYDVQQDDCF4NTA5LWxpbWJvLWludGVybWVkaWF0ZS1w\nYXRobGVuLTAwIBcNNzAwMTAxMDAwMDAxWhgPMjk2OTA1MDMwMDAwMDFaMGYxODA2\nBgNVBAsMLzM5MjI4OTcxMTU1NTg3NTcyNDI3NjAxNTEyNjMxMjI4ODE5NTY3OTcy\nNTg4MTg0MSowKAYDVQQDDCF4NTA5LWxpbWJvLWludGVybWVkaWF0ZS1wYXRobGVu\nLTAwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARNekARDou6qyNXyfY3Ts56dQPN\neqopZoq9htJJ3tkE4p4ibWZwKwgGBqfvspBqXBXQ+zj8drKPF5aUh2aFinyNo3sw\neTASBgNVHRMBAf8ECDAGAQH/AgEAMAsGA1UdDwQEAwICBDAWBgNVHREEDzANggtl\neGFtcGxlLmNvbTAfBgNVHSMEGDAWgBQDn5biQuoVmChDERxT4HoqHTUfazAdBgNV\nHQ4EFgQUFoqtCc9OEPN6PkZG+kOECOdr47IwCgYIKoZIzj0EAwIDSQAwRgIhAK+9\n5f3wonAFuwsVLnK7NWmCKvTFaHu4z1ZbH7pE5jFtAiEAzgUisluthH01GdZ0dEly\njsC0oLRY5ivwn8e7gvXqnSs=\n-----END CERTIFICATE-----\n"
+      ],
+      "peer_certificate": "-----BEGIN CERTIFICATE-----\nMIIB/DCCAaKgAwIBAgIUbRg+8/ApsUyfKBF+v4O/enLfx7YwCgYIKoZIzj0EAwIw\nZjE4MDYGA1UECwwvMzkyMjg5NzExNTU1ODc1NzI0Mjc2MDE1MTI2MzEyMjg4MTk1\nNjc5NzI1ODgxODQxKjAoBgNVBAMMIXg1MDktbGltYm8taW50ZXJtZWRpYXRlLXBh\ndGhsZW4tMDAgFw03MDAxMDEwMDAwMDFaGA8yOTY5MDUwMzAwMDAwMVowFjEUMBIG\nA1UEAwwLZXhhbXBsZS5jb20wWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAShWBtj\nfnmVdjioR6SmtN2J0b4CVP0WzH8TRXwdpRo6MXRCc/9Xfk7S/dh5EFKOb5rLA4sb\nfGZO59VyLt413Fmno3wwejAdBgNVHQ4EFgQULQCYynkor1cT7eI7qc6vMekci/sw\nHwYDVR0jBBgwFoAUFoqtCc9OEPN6PkZG+kOECOdr47IwCwYDVR0PBAQDAgeAMBMG\nA1UdJQQMMAoGCCsGAQUFBwMBMBYGA1UdEQQPMA2CC2V4YW1wbGUuY29tMAoGCCqG\nSM49BAMCA0gAMEUCICTzwNixdJGwSGVuRQjEGYtJJLqIuESZSw4Hn9xDH+p8AiEA\nzc8PAzsms0lhPDQjb+3NVcK/sYJovfafci1Xk+sA6T4=\n-----END CERTIFICATE-----\n",
+      "validation_time": null,
+      "signature_algorithms": [],
+      "key_usage": [],
+      "extended_key_usage": [],
+      "expected_result": "FAILURE",
+      "expected_peer_name": {
+        "kind": "DNS",
+        "value": "example.com"
+      },
+      "expected_peer_names": [],
+      "max_chain_depth": null,
+      "crls": []
+    },
+    {
+      "id": "pathlen::intermediate-pathlen-may-increase",
+      "conflicts_with": [],
+      "features": [],
+      "importance": "undetermined",
+      "description": "Produces the following **valid** chain:\n\n```\nroot -> intermediate (pathlen:1) -> intermediate (pathlen:2) -> EE\n```\n\nThis is a less straightforward case as the second intermediate's `pathlen:2`\nconstraint seems to contradict the first intermediate's `pathlen:1`\nconstraint.\n\nRFC 5280 permits this as part of supporting multiple validation paths.",
+      "validation_kind": "SERVER",
+      "trusted_certs": [
+        "-----BEGIN CERTIFICATE-----\nMIIBjzCCATWgAwIBAgIUL2TF9QpGgdpbbBHeS33CsDhEVqwwCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPeDUwOS1saW1iby1yb290MCAXDTcwMDEwMTAwMDAwMVoYDzI5\nNjkwNTAzMDAwMDAxWjAaMRgwFgYDVQQDDA94NTA5LWxpbWJvLXJvb3QwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAAQEM72lMnbI7+Alr9QZ+Y7NEE3KoxqHaI/J4vmU\npVTxMhP0vtireum9zG4pIpXg2dHRezSLJL+sDrfGlAafspiNo1cwVTAPBgNVHRMB\nAf8EBTADAQH/MAsGA1UdDwQEAwIBBjAWBgNVHREEDzANggtleGFtcGxlLmNvbTAd\nBgNVHQ4EFgQU0uOrNJC8IxPMNbNVwIIwUDVC+v0wCgYIKoZIzj0EAwIDSAAwRQIh\nAOISM2iolcuzIMeCwyjcbuvq0+8ZENfPm3Rnpdqx53x6AiAWV+qwVeWFMrX5htlF\nEmkTO40veSoqeJb+ppghHw3DmQ==\n-----END CERTIFICATE-----\n"
+      ],
+      "untrusted_intermediates": [
+        "-----BEGIN CERTIFICATE-----\nMIICADCCAaagAwIBAgIUAdjyLcPUGuFQY28gGkyM2ngMfhwwCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPeDUwOS1saW1iby1yb290MCAXDTcwMDEwMTAwMDAwMVoYDzI5\nNjkwNTAzMDAwMDAxWjBnMTkwNwYDVQQLDDAyNzA1Njk4ODUyNTE3NDAzNDY4MjA0\nNDI5NDc2MjAwMDQxMjM3ODE0MTIxODE2NzYxKjAoBgNVBAMMIXg1MDktbGltYm8t\naW50ZXJtZWRpYXRlLXBhdGhsZW4tMTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IA\nBFAhjqZ7/9zr2MPVMx0bzMVfbT/ylM0YQc74c/uzBzosq3e8SYhLK0vOCx1VZzFm\nIUMkDN4vnraqv/ef/zUzL5SjezB5MBIGA1UdEwEB/wQIMAYBAf8CAQEwCwYDVR0P\nBAQDAgIEMBYGA1UdEQQPMA2CC2V4YW1wbGUuY29tMB8GA1UdIwQYMBaAFNLjqzSQ\nvCMTzDWzVcCCMFA1Qvr9MB0GA1UdDgQWBBRQOjqavUAMgyWcNj8K+Gzkif6iFTAK\nBggqhkjOPQQDAgNIADBFAiBJYjzeAzdfb/m1hSCBxexFQlhU9r4slAMNpC5pDdl8\nVAIhAJdkgkjwnOvwmCmXGX6Gl/Q3fVAXCczCunZITEiY1QDs\n-----END CERTIFICATE-----\n",
+        "-----BEGIN CERTIFICATE-----\nMIICSzCCAfKgAwIBAgIUZJzJYkTygjeGbN/gfdfg22D/TYIwCgYIKoZIzj0EAwIw\nZzE5MDcGA1UECwwwMjcwNTY5ODg1MjUxNzQwMzQ2ODIwNDQyOTQ3NjIwMDA0MTIz\nNzgxNDEyMTgxNjc2MSowKAYDVQQDDCF4NTA5LWxpbWJvLWludGVybWVkaWF0ZS1w\nYXRobGVuLTEwIBcNNzAwMTAxMDAwMDAxWhgPMjk2OTA1MDMwMDAwMDFaMGYxODA2\nBgNVBAsMLzEwNTQ3MDQ4NDc5OTA5MjIyODUwNjU3NDQ2NDAzMzQ0NzA0MjA1Nzc2\nMjU2NTQwMSowKAYDVQQDDCF4NTA5LWxpbWJvLWludGVybWVkaWF0ZS1wYXRobGVu\nLTIwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAR9Qu/+bwV/7jYtpEtXYX9hIR8+\n6h0WONUZ3WJI/FByPkZS7Bn6PXTLXVFSKm9pkKPSbwAhJpLGic5wolJomH61o3sw\neTASBgNVHRMBAf8ECDAGAQH/AgECMAsGA1UdDwQEAwICBDAWBgNVHREEDzANggtl\neGFtcGxlLmNvbTAfBgNVHSMEGDAWgBRQOjqavUAMgyWcNj8K+Gzkif6iFTAdBgNV\nHQ4EFgQUxHxUo21Qrs121Uqr/Y2yePp7AKswCgYIKoZIzj0EAwIDRwAwRAIgTY50\nT1la46nXEIMt1gC8Ak6+F/xDCs99SV7gnWGS4VICIHHBEjP6ZC4ctNcpE/IS2o1m\nNMAnb+KxOZkDFp/AkbKm\n-----END CERTIFICATE-----\n"
+      ],
+      "peer_certificate": "-----BEGIN CERTIFICATE-----\nMIIB/DCCAaKgAwIBAgIUP9ApAIHgc4YcbV6wqbjuLpnHVWgwCgYIKoZIzj0EAwIw\nZjE4MDYGA1UECwwvMTA1NDcwNDg0Nzk5MDkyMjI4NTA2NTc0NDY0MDMzNDQ3MDQy\nMDU3NzYyNTY1NDAxKjAoBgNVBAMMIXg1MDktbGltYm8taW50ZXJtZWRpYXRlLXBh\ndGhsZW4tMjAgFw03MDAxMDEwMDAwMDFaGA8yOTY5MDUwMzAwMDAwMVowFjEUMBIG\nA1UEAwwLZXhhbXBsZS5jb20wWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAASjYCXx\n2G/qor3gmT0LwcHIrv7i4Kf9gcMIfk51CBVP2kFOntI6P5xdTxRJE6ZU0npIZDV6\nQpKikdrSPBCn67P/o3wwejAdBgNVHQ4EFgQUe43w1QM1MyHyikhSK1Cj1pkzU/Yw\nHwYDVR0jBBgwFoAUxHxUo21Qrs121Uqr/Y2yePp7AKswCwYDVR0PBAQDAgeAMBMG\nA1UdJQQMMAoGCCsGAQUFBwMBMBYGA1UdEQQPMA2CC2V4YW1wbGUuY29tMAoGCCqG\nSM49BAMCA0gAMEUCIQCzwwIGEKMLr9RJnhay6DB4wF/74ks0zjSL21OusRWQTwIg\nc0Wl/9LAek8E2Jw7X1/X486J5uIgIgzhV8AwJ2Q9JdE=\n-----END CERTIFICATE-----\n",
+      "validation_time": null,
+      "signature_algorithms": [],
+      "key_usage": [],
+      "extended_key_usage": [],
+      "expected_result": "SUCCESS",
+      "expected_peer_name": {
+        "kind": "DNS",
+        "value": "example.com"
+      },
+      "expected_peer_names": [],
+      "max_chain_depth": null,
+      "crls": []
+    },
+    {
+      "id": "pathlen::intermediate-pathlen-too-long",
+      "conflicts_with": [],
+      "features": [],
+      "importance": "undetermined",
+      "description": "Produces the following **invalid** chain:\n\n```\nroot -> intermediate (pathlen:1) -> intermediate (pathlen:0) -> intermediate (pathlen:0) -> EE\n```\n\nThis violates the second intermediate's `pathlen:0` constraint, which\nforbids any subsequent issuing certificates (which the third intermediate\nis).",
+      "validation_kind": "SERVER",
+      "trusted_certs": [
+        "-----BEGIN CERTIFICATE-----\nMIIBjzCCATWgAwIBAgIUW4LItHbUx8U+mJBy74GFG/B3RPUwCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPeDUwOS1saW1iby1yb290MCAXDTcwMDEwMTAwMDAwMVoYDzI5\nNjkwNTAzMDAwMDAxWjAaMRgwFgYDVQQDDA94NTA5LWxpbWJvLXJvb3QwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAAQK51QjmQEpiIPjn/Fgoza9JmtGjguNSve5Duqq\n/JIryUUyZWGUIe+jRvVOf5fDQHlFAKh36VovSay5MRbNSpBZo1cwVTAPBgNVHRMB\nAf8EBTADAQH/MAsGA1UdDwQEAwIBBjAWBgNVHREEDzANggtleGFtcGxlLmNvbTAd\nBgNVHQ4EFgQUVeRfD/0Hxrpaj0WzeG5IjKieXqYwCgYIKoZIzj0EAwIDSAAwRQIh\nAOovkIrYhw2G34Ji3DXEr98ikV0HgramXyZZXbDxbHKtAiAV8+EbppMIiiwV9FWx\nyOUdPdHq9TtJkHZcwjg3bx3gJA==\n-----END CERTIFICATE-----\n"
+      ],
+      "untrusted_intermediates": [
+        "-----BEGIN CERTIFICATE-----\nMIICADCCAaagAwIBAgIUIrMXWJOfDrg7Qe/AdkLtG/JwqDYwCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPeDUwOS1saW1iby1yb290MCAXDTcwMDEwMTAwMDAwMVoYDzI5\nNjkwNTAzMDAwMDAxWjBnMTkwNwYDVQQLDDA1MjI0MzQ3NDA4ODY3NDQ0OTc3OTUz\nMjk1OTIzNjkyNDIzMjc3ODUyMzgxMTk2NjkxKjAoBgNVBAMMIXg1MDktbGltYm8t\naW50ZXJtZWRpYXRlLXBhdGhsZW4tMTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IA\nBCnUEsu79hUwiqN0AfnQhaw88rmZXh2GlixiNvRH+Zq3nGTjB6TvIoE0WY0z1Ocb\n4ZaYBm2O/Ogjm8/huAONBhijezB5MBIGA1UdEwEB/wQIMAYBAf8CAQEwCwYDVR0P\nBAQDAgIEMBYGA1UdEQQPMA2CC2V4YW1wbGUuY29tMB8GA1UdIwQYMBaAFFXkXw/9\nB8a6Wo9Fs3huSIyonl6mMB0GA1UdDgQWBBSPZLdKcVFLk+kqXvbgqCV9imXTvjAK\nBggqhkjOPQQDAgNIADBFAiEA5BXOsrrP9J5I87Gsl2SIRBkGnlFX1vKnjPTseuf4\nQBMCIDuR1edAhTdZNPIkBZhT7Cro+I5dHwZpDPlW4jytOIbT\n-----END CERTIFICATE-----\n",
+        "-----BEGIN CERTIFICATE-----\nMIICTTCCAfOgAwIBAgIUETvnZKvevOK0XrO8sig68wF5O5QwCgYIKoZIzj0EAwIw\nZzE5MDcGA1UECwwwNTIyNDM0NzQwODg2NzQ0NDk3Nzk1MzI5NTkyMzY5MjQyMzI3\nNzg1MjM4MTE5NjY5MSowKAYDVQQDDCF4NTA5LWxpbWJvLWludGVybWVkaWF0ZS1w\nYXRobGVuLTEwIBcNNzAwMTAxMDAwMDAxWhgPMjk2OTA1MDMwMDAwMDFaMGcxOTA3\nBgNVBAsMMDE5ODA5OTU1MzMyMjE5NDYzNDAyNTQ2NDc5NTE1NDAyOTY1ODg1MzQw\nMDk0Njc0MjEqMCgGA1UEAwwheDUwOS1saW1iby1pbnRlcm1lZGlhdGUtcGF0aGxl\nbi0wMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYW/LeK2jxV+ZjCRScxo0r8A5\nO45z2XbOlBxfcGXiIHumQyFI1YyxsY3u1OQwoR40E6DYVWfKDSXmsqLZO0hx0qN7\nMHkwEgYDVR0TAQH/BAgwBgEB/wIBADALBgNVHQ8EBAMCAgQwFgYDVR0RBA8wDYIL\nZXhhbXBsZS5jb20wHwYDVR0jBBgwFoAUj2S3SnFRS5PpKl724KglfYpl074wHQYD\nVR0OBBYEFORnRSJwn7xNulI867cOKGdlxyeiMAoGCCqGSM49BAMCA0gAMEUCIDnl\n49NvgTaX7koXDZVJI0Ea4lW8+mU3mjW7PGTXvXjWAiEAsd+u9ZzyhgbmjwdqnIjY\ne7a5fYfcRETyqyVdb2Onmz4=\n-----END CERTIFICATE-----\n",
+        "-----BEGIN CERTIFICATE-----\nMIICSzCCAfKgAwIBAgIUJJSis0u3z5WKP6FsaIMHV9eabzgwCgYIKoZIzj0EAwIw\nZzE5MDcGA1UECwwwMTk4MDk5NTUzMzIyMTk0NjM0MDI1NDY0Nzk1MTU0MDI5NjU4\nODUzNDAwOTQ2NzQyMSowKAYDVQQDDCF4NTA5LWxpbWJvLWludGVybWVkaWF0ZS1w\nYXRobGVuLTAwIBcNNzAwMTAxMDAwMDAxWhgPMjk2OTA1MDMwMDAwMDFaMGYxODA2\nBgNVBAsMLzk4Mzg4NzQ0MjY1NDYwMDE1NjI0MzQzMTIwMDc2MDc0MzA5MTMxODIx\nNDY0NDY4MSowKAYDVQQDDCF4NTA5LWxpbWJvLWludGVybWVkaWF0ZS1wYXRobGVu\nLTAwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAASUVEHHhuGL1dmiVZfN1gws+8Cw\nPjaq2S/rnUrcwML7b9qlqxSgxMSF073m6GQKLtEjHYLCakukJ3oYDq1Ttmi6o3sw\neTASBgNVHRMBAf8ECDAGAQH/AgEAMAsGA1UdDwQEAwICBDAWBgNVHREEDzANggtl\neGFtcGxlLmNvbTAfBgNVHSMEGDAWgBTkZ0UicJ+8TbpSPOu3DihnZccnojAdBgNV\nHQ4EFgQUrGP7n56qO80qn5dEVknzix3yJzIwCgYIKoZIzj0EAwIDRwAwRAIgG+gF\nvDR91z4xbqrc+4SdDmlwKGMT9qsPWtfDNkcIo2cCIHDCjmhpWQ9/2UkO4opraG+r\na19a7vEv6aprL0Opb2n8\n-----END CERTIFICATE-----\n"
+      ],
+      "peer_certificate": "-----BEGIN CERTIFICATE-----\nMIIB/TCCAaKgAwIBAgIUDVkHwOiG79rXIbUJyQU6e5Q9Kw8wCgYIKoZIzj0EAwIw\nZjE4MDYGA1UECwwvOTgzODg3NDQyNjU0NjAwMTU2MjQzNDMxMjAwNzYwNzQzMDkx\nMzE4MjE0NjQ0NjgxKjAoBgNVBAMMIXg1MDktbGltYm8taW50ZXJtZWRpYXRlLXBh\ndGhsZW4tMDAgFw03MDAxMDEwMDAwMDFaGA8yOTY5MDUwMzAwMDAwMVowFjEUMBIG\nA1UEAwwLZXhhbXBsZS5jb20wWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATf36hI\nGPdtr/a72oN3EaAFvj7a/182OfCpP5gfQ3z4AFa7XylXHF33Xo4g2Nx/bl0cvRRn\nLVU/hnU79OYajzZqo3wwejAdBgNVHQ4EFgQUGj9maRG2zF0k4J0Gfc3K94stedIw\nHwYDVR0jBBgwFoAUrGP7n56qO80qn5dEVknzix3yJzIwCwYDVR0PBAQDAgeAMBMG\nA1UdJQQMMAoGCCsGAQUFBwMBMBYGA1UdEQQPMA2CC2V4YW1wbGUuY29tMAoGCCqG\nSM49BAMCA0kAMEYCIQDDY9VnQdTEOzDneouepDDtMrkNkRmsV8QV7gjcoPoqnwIh\nAPvMuJZznPaNZnqYcf7l5FAIdkpLzwNyfQNbhrH6/2fL\n-----END CERTIFICATE-----\n",
+      "validation_time": null,
+      "signature_algorithms": [],
+      "key_usage": [],
+      "extended_key_usage": [],
+      "expected_result": "FAILURE",
+      "expected_peer_name": {
+        "kind": "DNS",
+        "value": "example.com"
+      },
+      "expected_peer_names": [],
+      "max_chain_depth": null,
+      "crls": []
+    },
+    {
+      "id": "pathlen::self-issued-certs-pathlen",
+      "conflicts_with": [],
+      "features": [],
+      "importance": "undetermined",
+      "description": "Produces the following **valid** chain:\n\n```\nroot -> ICA' (pathlen:1) -> ICA' (pathlen:1) -> ICA'' (pathlen:0) -> EE\n```\n\nThe second ICA' intermediate is a self-issued certificate. Self-issued certificates\nare certificates with identical issuers and subjects. While this chain trivially\nseems to violate the assigned path length constraints, the RFC 5280 4.2.1.9\nstates that self issued certificates should not be counted.",
+      "validation_kind": "SERVER",
+      "trusted_certs": [
+        "-----BEGIN CERTIFICATE-----\nMIIBjzCCATWgAwIBAgIUNF4XOU07JmE8Y4gmAqruD5Jlr6kwCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPeDUwOS1saW1iby1yb290MCAXDTcwMDEwMTAwMDAwMVoYDzI5\nNjkwNTAzMDAwMDAxWjAaMRgwFgYDVQQDDA94NTA5LWxpbWJvLXJvb3QwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAAT6FCsInJqe3zqh7AfWPebGpcX957Tb890qDBzf\naUqk3LP2NhhQ5z4S3RRtYxJ5zX+9hCu/8nl0XMDhQd51/0Tyo1cwVTAPBgNVHRMB\nAf8EBTADAQH/MAsGA1UdDwQEAwIBBjAWBgNVHREEDzANggtleGFtcGxlLmNvbTAd\nBgNVHQ4EFgQURP6Q/wOkPQ+IFrh493ifxQRMSdcwCgYIKoZIzj0EAwIDSAAwRQIh\nAMioIsMMqcDDo0Laa9VfSZMb3RrH5etsj/oKT/6MMkzwAiBl9oYvYlIi27hrSvqw\nSJIjftDz79agQH1UEkOCFzmWRg==\n-----END CERTIFICATE-----\n"
+      ],
+      "untrusted_intermediates": [
+        "-----BEGIN CERTIFICATE-----\nMIICADCCAaagAwIBAgIUJfVyZz2vnKVpNQpo+bchsLeML6wwCgYIKoZIzj0EAwIw\nGjEYMBYGA1UEAwwPeDUwOS1saW1iby1yb290MCAXDTcwMDEwMTAwMDAwMVoYDzI5\nNjkwNTAzMDAwMDAxWjBnMTkwNwYDVQQLDDAyOTg5NjU4MTMyMTI4MzA1NTg0NDAw\nNzEzMzU4MDQzOTExNDA4NzQ3NzI2NTYwNDExKjAoBgNVBAMMIXg1MDktbGltYm8t\naW50ZXJtZWRpYXRlLXBhdGhsZW4tMTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IA\nBN9tXv0ep5Cpx5pvb8M9yBjZtzboMfAeuTwocSlssEfe/ZBOXxKQ22UEVW9T353d\nfRaYFMBXqiJBNUsw4WDoE1ajezB5MBIGA1UdEwEB/wQIMAYBAf8CAQEwCwYDVR0P\nBAQDAgIEMBYGA1UdEQQPMA2CC2V4YW1wbGUuY29tMB8GA1UdIwQYMBaAFET+kP8D\npD0PiBa4ePd4n8UETEnXMB0GA1UdDgQWBBTMl9PfL/t2ufUjyFh31fTaCoQI3zAK\nBggqhkjOPQQDAgNIADBFAiEA4fB9FA+L1M8qNfBc976+ORtUvU4Yoguba2tY7Anh\nx/oCIGiVKvaFnyw/exMRxDb78qY0RaQ1ELNwgsoqsg9R9Dst\n-----END CERTIFICATE-----\n",
+        "-----BEGIN CERTIFICATE-----\nMIICTDCCAfOgAwIBAgIUJUMQ3TsPP3ALx7gm/QZz3wtUfdEwCgYIKoZIzj0EAwIw\nZzE5MDcGA1UECwwwMjk4OTY1ODEzMjEyODMwNTU4NDQwMDcxMzM1ODA0MzkxMTQw\nODc0NzcyNjU2MDQxMSowKAYDVQQDDCF4NTA5LWxpbWJvLWludGVybWVkaWF0ZS1w\nYXRobGVuLTEwIBcNNzAwMTAxMDAwMDAxWhgPMjk2OTA1MDMwMDAwMDFaMGcxOTA3\nBgNVBAsMMDI5ODk2NTgxMzIxMjgzMDU1ODQ0MDA3MTMzNTgwNDM5MTE0MDg3NDc3\nMjY1NjA0MTEqMCgGA1UEAwwheDUwOS1saW1iby1pbnRlcm1lZGlhdGUtcGF0aGxl\nbi0xMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEBpbMeRY4F2KE8X3QOBULlq/w\niWfQd1ccJVoY7ioXPHHfqTLCDFEF72A6UDf6b0hutL02KJsZLT3hL56JXwE90KN7\nMHkwEgYDVR0TAQH/BAgwBgEB/wIBATALBgNVHQ8EBAMCAgQwFgYDVR0RBA8wDYIL\nZXhhbXBsZS5jb20wHwYDVR0jBBgwFoAUzJfT3y/7drn1I8hYd9X02gqECN8wHQYD\nVR0OBBYEFOYtVI+f1PwdGwgCaaiXjnhHA/8tMAoGCCqGSM49BAMCA0cAMEQCIE1D\n3jYeht93KHCC4ggkHWbgF5k64/rlqBO0GhIxNk4FAiBT82ARHjyUYBHePA/914zS\nZe1wZHi0mhFgRfdvMOaWDw==\n-----END CERTIFICATE-----\n",
+        "-----BEGIN CERTIFICATE-----\nMIICTTCCAfOgAwIBAgIUS9GWLEX5nkTPhGIKaBQUYvrIlIwwCgYIKoZIzj0EAwIw\nZzE5MDcGA1UECwwwMjk4OTY1ODEzMjEyODMwNTU4NDQwMDcxMzM1ODA0MzkxMTQw\nODc0NzcyNjU2MDQxMSowKAYDVQQDDCF4NTA5LWxpbWJvLWludGVybWVkaWF0ZS1w\nYXRobGVuLTEwIBcNNzAwMTAxMDAwMDAxWhgPMjk2OTA1MDMwMDAwMDFaMGcxOTA3\nBgNVBAsMMDIxMjcyODI3NzUyNjI2NTIzNDcxMTY0OTA1OTU0MDM0NzcxMzgyNDgz\nMDU1MzU1MzEqMCgGA1UEAwwheDUwOS1saW1iby1pbnRlcm1lZGlhdGUtcGF0aGxl\nbi0wMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEyOGzQmioq5cQpBWV2AmOlnUX\ny0AO5/LfSYcsOkmRgIeQLogftOb9Se4EYY0YvI5xv++s0xGFltLFNNLDcr4rJ6N7\nMHkwEgYDVR0TAQH/BAgwBgEB/wIBADALBgNVHQ8EBAMCAgQwFgYDVR0RBA8wDYIL\nZXhhbXBsZS5jb20wHwYDVR0jBBgwFoAU5i1Uj5/U/B0bCAJpqJeOeEcD/y0wHQYD\nVR0OBBYEFNb3CuBmecCcaXYyRrVntGl+vdaYMAoGCCqGSM49BAMCA0gAMEUCIGjm\n20LKt5QhL4BtKpiKjag+q10tkuhUMnF8XB2ianJDAiEA6OtJnUS3wr2RNGI+eQSH\n+J5xvpTVPshAmxma5+B/Jgo=\n-----END CERTIFICATE-----\n"
+      ],
+      "peer_certificate": "-----BEGIN CERTIFICATE-----\nMIIB/jCCAaOgAwIBAgIUZSTJ19N2TD+MDgt/74e4QtjHxwowCgYIKoZIzj0EAwIw\nZzE5MDcGA1UECwwwMjEyNzI4Mjc3NTI2MjY1MjM0NzExNjQ5MDU5NTQwMzQ3NzEz\nODI0ODMwNTUzNTUzMSowKAYDVQQDDCF4NTA5LWxpbWJvLWludGVybWVkaWF0ZS1w\nYXRobGVuLTAwIBcNNzAwMTAxMDAwMDAxWhgPMjk2OTA1MDMwMDAwMDFaMBYxFDAS\nBgNVBAMMC2V4YW1wbGUuY29tMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEtqWi\nOT/a49+e+GSWmAleYYZ5aNe9lOI0GqbYWCCv7sB4qKRzHFrgQkb+FsWsKL6QYjg7\nCiFtUnaXXv06CZX8KaN8MHowHQYDVR0OBBYEFKVgIiKNfdlGvmli1kUW2f2ATncb\nMB8GA1UdIwQYMBaAFNb3CuBmecCcaXYyRrVntGl+vdaYMAsGA1UdDwQEAwIHgDAT\nBgNVHSUEDDAKBggrBgEFBQcDATAWBgNVHREEDzANggtleGFtcGxlLmNvbTAKBggq\nhkjOPQQDAgNJADBGAiEAkOEjluZxqP9Lv/271va0feV6xAyFlvS1R593UF8Tfm0C\nIQC11NAvd4jRv4EpRxhAZs0LgD6Tn6FDyPSwwmFTll+rWg==\n-----END CERTIFICATE-----\n",
+      "validation_time": null,
+      "signature_algorithms": [],
+      "key_usage": [],
+      "extended_key_usage": [],
+      "expected_result": "SUCCESS",
+      "expected_peer_name": {
+        "kind": "DNS",
+        "value": "example.com"
+      },
+      "expected_peer_names": [],
+      "max_chain_depth": null,
+      "crls": []
+    }
+  ]
+}
