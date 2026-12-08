@@ -30,8 +30,8 @@ use crate::crypto_backend::{CryptoBackend, SignatureAlgorithm};
 use crate::error::{Error, Result};
 use crate::x509::extensions::{
     BasicConstraints, KeyUsage, NameConstraints, AUTHORITY_KEY_IDENTIFIER, BASIC_CONSTRAINTS,
-    EXTENDED_KEY_USAGE, KEY_USAGE, NAME_CONSTRAINTS, SUBJECT_ALT_NAME, SUBJECT_KEY_IDENTIFIER,
-    TCG_PLATFORM_CERTIFICATE,
+    EXTENDED_KEY_USAGE, KEY_USAGE, NAME_CONSTRAINTS, POLICY_CONSTRAINTS, SUBJECT_ALT_NAME,
+    SUBJECT_KEY_IDENTIFIER, TCG_PLATFORM_CERTIFICATE,
 };
 use crate::x509::extensions::{HARDWARE_IDENTITY, SPDM_EXTENSION};
 use crate::x509::idna;
@@ -50,6 +50,8 @@ const X520_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.4.41");
 const INITIALS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.4.43");
 const GENERATION_QUALIFIER: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.4.44");
 const DN_QUALIFIER: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.4.46");
+/// Bounds Name Constraints work per chain, as rustls-webpki does.
+const MAX_NAME_CONSTRAINT_COMPARISONS: usize = 250_000;
 const PSEUDONYM: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.4.65");
 
 struct Rfc3454CaseFoldScratch {
@@ -103,6 +105,14 @@ pub struct ValidationOptions {
     /// certificate is the trust anchor of a partial chain, so its own
     /// signature is not verified; the caller decides whether to trust it.
     pub allow_partial_chain: bool,
+
+    /// Also enforce the RFC 5280 requirements on conforming CAs that path
+    /// validation (RFC 5280 §6.1) does not check: serial numbers of 1 to 20
+    /// octets, AKI and SKI presence and non-criticality, and critical Basic
+    /// Constraints (including on the trust anchor) and Policy Constraints;
+    /// and the RFC 9881 ML-DSA key usage restrictions.
+    /// Defaults to the `strict-rfc5280` feature.
+    pub strict_rfc5280: bool,
 }
 
 impl Default for ValidationOptions {
@@ -113,6 +123,7 @@ impl Default for ValidationOptions {
             check_time: true,
             max_chain_depth: 10,
             allow_partial_chain: false,
+            strict_rfc5280: cfg!(feature = "strict-rfc5280"),
         }
     }
 }
@@ -244,6 +255,10 @@ impl<B: CryptoBackend> Validator<B> {
 
         Self::validate_required_names(cert)?;
 
+        if options.strict_rfc5280 {
+            Self::validate_ca_conformance(cert)?;
+        }
+
         if options.check_extensions {
             self.validate_extensions(cert, is_issuer)?;
         }
@@ -262,6 +277,73 @@ impl<B: CryptoBackend> Validator<B> {
             )));
         }
         Ok(())
+    }
+
+    /// RFC 5280 §4.1.2.2, §4.2.1.1, §4.2.1.2, §4.2.1.9, and §4.2.1.11, and
+    /// RFC 9881 §5 requirements on the certificates that conforming CAs issue.
+    fn validate_ca_conformance(cert: &Certificate) -> Result<()> {
+        let serial = cert.serial_number();
+        if serial.iter().all(|byte| *byte == 0) || serial.len() > 20 {
+            return Err(Error::ParseError(crate::error::ParseError::InvalidInteger(
+                String::from("serial number must be positive and at most 20 octets"),
+            )));
+        }
+
+        let find = |oid: &ObjectIdentifier| {
+            cert.tbs_certificate
+                .extensions
+                .as_ref()
+                .and_then(|exts| exts.find(oid))
+        };
+        let invalid = |message: &str| {
+            Err(Error::ExtensionError(
+                crate::error::ExtensionError::InvalidValue(String::from(message)),
+            ))
+        };
+        let is_ca = find(&BASIC_CONSTRAINTS)
+            .and_then(|ext| BasicConstraints::from_extension(ext).ok())
+            .is_some_and(|bc| bc.ca);
+        let self_issued = Self::distinguished_names_match(
+            &cert.tbs_certificate.subject,
+            &cert.tbs_certificate.issuer,
+        )?;
+
+        match find(&AUTHORITY_KEY_IDENTIFIER) {
+            Some(ext) if ext.critical => return invalid("AKI must be non-critical"),
+            Some(ext) if !Self::aki_has_key_id(ext) => {
+                return invalid("AKI must include a keyIdentifier")
+            }
+            None if !self_issued => return invalid("AKI is required"),
+            _ => {}
+        }
+        match find(&SUBJECT_KEY_IDENTIFIER) {
+            Some(ext) if ext.critical => return invalid("SKI must be non-critical"),
+            None if is_ca => return invalid("SKI is required in a CA certificate"),
+            _ => {}
+        }
+        if find(&POLICY_CONSTRAINTS).is_some_and(|ext| !ext.critical) {
+            return invalid("Policy Constraints must be critical");
+        }
+        if let Some(ext) = find(&KEY_USAGE) {
+            let ku = KeyUsage::from_extension(ext).map_err(Error::Asn1)?;
+            Self::validate_ml_dsa_key_usage(cert, &ku)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the AKI SEQUENCE starts with its `[0]` keyIdentifier.
+    fn aki_has_key_id(ext: &crate::certificate::Extension) -> bool {
+        use der::{Decode, Reader, SliceReader};
+        let Ok(mut reader) = SliceReader::new(ext.value()) else {
+            return false;
+        };
+        der::Header::decode(&mut reader).is_ok_and(|header| header.tag == der::Tag::Sequence)
+            && reader.peek_tag().is_ok_and(|tag| {
+                tag == der::Tag::ContextSpecific {
+                    constructed: false,
+                    number: der::TagNumber::N0,
+                }
+            })
     }
 
     /// Validate certificate validity period (notBefore / notAfter).
@@ -458,6 +540,29 @@ impl<B: CryptoBackend> Validator<B> {
         Ok(())
     }
 
+    /// RFC 9881 §5: an ML-DSA key cannot establish keys or encrypt data.
+    fn validate_ml_dsa_key_usage(cert: &Certificate, ku: &KeyUsage) -> Result<()> {
+        use crate::x509::oids::{ML_DSA_44, ML_DSA_65, ML_DSA_87};
+        let algorithm = cert.tbs_certificate.subject_public_key_info.algorithm.oid;
+        let forbidden = [
+            KeyUsage::KEY_ENCIPHERMENT,
+            KeyUsage::DATA_ENCIPHERMENT,
+            KeyUsage::KEY_AGREEMENT,
+            KeyUsage::ENCIPHER_ONLY,
+            KeyUsage::DECIPHER_ONLY,
+        ];
+        if [ML_DSA_44, ML_DSA_65, ML_DSA_87].contains(&algorithm)
+            && forbidden.iter().any(|usage| ku.has(*usage))
+        {
+            return Err(Error::ConstraintError(
+                crate::error::ConstraintError::KeyUsageViolation(String::from(
+                    "ML-DSA key usage must not allow key establishment or encryption",
+                )),
+            ));
+        }
+        Ok(())
+    }
+
     fn validate_unique_extensions(cert: &Certificate) -> Result<()> {
         let extensions = match &cert.tbs_certificate.extensions {
             Some(exts) => exts,
@@ -623,6 +728,7 @@ impl<B: CryptoBackend> Validator<B> {
                     issuer,
                     non_self_issued_intermediates,
                     idx + 2 == chain.len(),
+                    options.strict_rfc5280,
                 )?;
 
                 // Verify signature last — CA and keyCertSign checks above are
@@ -663,57 +769,55 @@ impl<B: CryptoBackend> Validator<B> {
 
     /// Verify that an issuer certificate is a CA.
     ///
-    /// Per SPDM 1.2 (DSP0274), the BasicConstraints extension is not required
-    /// to be present.  If it *is* present the cA flag must be TRUE; if it is
-    /// absent the trust anchor is still accepted as a valid issuer, and an
-    /// intermediate is accepted only when its Key Usage asserts keyCertSign.
-    /// An intermediate with neither extension is an end-entity certificate.
+    /// An intermediate must carry Basic Constraints with cA=TRUE (RFC 5280
+    /// §6.1.4(k)). RFC 5280 §6.1 does not process the extensions of the trust
+    /// anchor, so a trust anchor without Basic Constraints is accepted unless
+    /// `strict` asks for critical Basic Constraints on every CA (§4.2.1.9).
     fn verify_issuer_is_ca(
         &self,
         issuer: &Certificate,
         non_self_issued_intermediates: usize,
         is_trust_anchor: bool,
+        strict: bool,
     ) -> Result<()> {
-        let extensions = match &issuer.tbs_certificate.extensions {
-            Some(exts) => exts,
-            None if is_trust_anchor => return Ok(()),
-            None => return Err(Error::ChainError(crate::error::ChainError::IssuerNotCA)),
+        let Some(ext) = issuer
+            .tbs_certificate
+            .extensions
+            .as_ref()
+            .and_then(|exts| exts.find(&BASIC_CONSTRAINTS))
+        else {
+            return if is_trust_anchor && !strict {
+                Ok(())
+            } else {
+                Err(Error::ChainError(crate::error::ChainError::IssuerNotCA))
+            };
         };
+        if strict && !ext.critical {
+            return Err(Error::ExtensionError(
+                crate::error::ExtensionError::BasicConstraints(String::from(
+                    "Basic Constraints of a CA certificate must be critical",
+                )),
+            ));
+        }
 
-        for ext in &extensions.extensions {
-            if ext.extn_id == BASIC_CONSTRAINTS {
-                use der::Decode;
-                let bc =
-                    BasicConstraints::from_der(ext.extn_value.as_bytes()).map_err(Error::Asn1)?;
+        use der::Decode;
+        let bc = BasicConstraints::from_der(ext.extn_value.as_bytes()).map_err(Error::Asn1)?;
+        if !bc.ca {
+            return Err(Error::ChainError(crate::error::ChainError::IssuerNotCA));
+        }
 
-                if !bc.ca {
-                    return Err(Error::ChainError(crate::error::ChainError::IssuerNotCA));
-                }
-
-                // RFC 5280 §4.2.1.9: `pathLenConstraint` bounds the number of
-                // non-self-issued intermediate CAs that may follow this issuer
-                // toward the end-entity. The caller counts these while walking
-                // leaf->root, excluding the target and self-issued certificates.
-                if let Some(path_len) = bc.path_len_constraint {
-                    if non_self_issued_intermediates > path_len as usize {
-                        return Err(Error::ChainError(
-                            crate::error::ChainError::PathLengthExceeded,
-                        ));
-                    }
-                }
-
-                return Ok(());
+        // RFC 5280 §4.2.1.9: `pathLenConstraint` bounds the number of
+        // non-self-issued intermediate CAs that may follow this issuer
+        // toward the end-entity. The caller counts these while walking
+        // leaf->root, excluding the target and self-issued certificates.
+        if let Some(path_len) = bc.path_len_constraint {
+            if non_self_issued_intermediates > path_len as usize {
+                return Err(Error::ChainError(
+                    crate::error::ChainError::PathLengthExceeded,
+                ));
             }
         }
-
-        // BasicConstraints extension not present — acceptable per SPDM 1.2,
-        // but an intermediate must then assert keyCertSign (validate_chain
-        // already rejects a Key Usage without it).
-        if is_trust_anchor || extensions.extensions.iter().any(|e| e.extn_id == KEY_USAGE) {
-            Ok(())
-        } else {
-            Err(Error::ChainError(crate::error::ChainError::IssuerNotCA))
-        }
+        Ok(())
     }
     /// Enforce RFC 5280 §4.2.1.10 Name Constraints across the chain.
     ///
@@ -739,6 +843,7 @@ impl<B: CryptoBackend> Validator<B> {
     /// them as the initial constraint state for the path.
     fn validate_name_constraints(&self, chain: &CertificateChain) -> Result<()> {
         let len = chain.len();
+        let mut comparisons = 0usize;
 
         for (index, cert) in chain.certificates.iter().enumerate() {
             Self::validate_unique_extensions(cert)?;
@@ -759,6 +864,12 @@ impl<B: CryptoBackend> Validator<B> {
 
             let subject = &subject_cert.tbs_certificate.subject;
             let san = Self::subject_alt_name(subject_cert)?;
+            let names = san.as_ref().map_or(0, |san| san.names.len())
+                + subject
+                    .rdns
+                    .iter()
+                    .map(|rdn| rdn.attributes.len())
+                    .sum::<usize>();
 
             // Check this certificate's names against every CA certificate that
             // sits above it in the path (higher index == closer to the root).
@@ -767,6 +878,16 @@ impl<B: CryptoBackend> Validator<B> {
                     Some(nc) => nc,
                     None => continue,
                 };
+                let subtrees = nc.permitted_subtrees.as_ref().map_or(0, Vec::len)
+                    + nc.excluded_subtrees.as_ref().map_or(0, Vec::len);
+                comparisons = comparisons.saturating_add(names.saturating_mul(subtrees));
+                if comparisons > MAX_NAME_CONSTRAINT_COMPARISONS {
+                    return Err(Error::ChainError(
+                        crate::error::ChainError::NameConstraintViolation(String::from(
+                            "too many name and Name Constraints combinations",
+                        )),
+                    ));
+                }
                 Self::check_names_against_constraints(subject, san.as_ref(), &nc)?;
             }
         }
@@ -2889,6 +3010,7 @@ mod tests {
             check_time: false,
             max_chain_depth: 10,
             allow_partial_chain: false,
+            strict_rfc5280: false,
         };
         assert!(Validator::new().validate_chain(&chain, &opts).is_ok());
     }
@@ -2899,31 +3021,241 @@ mod tests {
     fn test_verify_issuer_is_ca_with_ca_cert() {
         let ca = load_cert(&test_key_path("ecp256/ca.cert.der"));
         let validator = Validator::new();
-        assert!(validator.verify_issuer_is_ca(&ca, 0, true).is_ok());
+        assert!(validator.verify_issuer_is_ca(&ca, 0, true, false).is_ok());
+        assert!(validator.verify_issuer_is_ca(&ca, 0, true, true).is_ok());
     }
 
     #[test]
     fn test_verify_issuer_is_ca_with_leaf_fails() {
         let leaf = load_cert(&test_key_path("ecp256/end_responder.cert.der"));
         let validator = Validator::new();
-        assert!(validator.verify_issuer_is_ca(&leaf, 0, false).is_err());
+        assert!(validator
+            .verify_issuer_is_ca(&leaf, 0, false, false)
+            .is_err());
     }
 
     #[test]
     fn test_verify_issuer_is_ca_without_basic_constraints() {
         let validator = Validator::new();
 
-        // An intermediate without BasicConstraints still needs Key Usage.
+        // RFC 5280 §6.1.4(k): Key Usage alone does not make an intermediate a CA.
         let mut inter = load_cert(&test_key_path("ecp256/inter.cert.der"));
+        assert!(validator
+            .verify_issuer_is_ca(&inter, 0, false, false)
+            .is_ok());
         remove_extension(&mut inter, BASIC_CONSTRAINTS);
-        assert!(validator.verify_issuer_is_ca(&inter, 0, false).is_ok());
-        remove_extension(&mut inter, KEY_USAGE);
-        assert!(validator.verify_issuer_is_ca(&inter, 0, false).is_err());
+        assert!(validator
+            .verify_issuer_is_ca(&inter, 0, false, false)
+            .is_err());
         inter.tbs_certificate.extensions = None;
-        assert!(validator.verify_issuer_is_ca(&inter, 0, false).is_err());
+        assert!(validator
+            .verify_issuer_is_ca(&inter, 0, false, false)
+            .is_err());
 
-        // The trust anchor keeps the SPDM allowance.
-        assert!(validator.verify_issuer_is_ca(&inter, 0, true).is_ok());
+        // Trust anchor extensions are not processed unless strict.
+        assert!(validator
+            .verify_issuer_is_ca(&inter, 0, true, false)
+            .is_ok());
+        assert!(validator
+            .verify_issuer_is_ca(&inter, 0, true, true)
+            .is_err());
+    }
+
+    #[test]
+    fn test_verify_issuer_is_ca_strict_requires_critical_basic_constraints() {
+        let validator = Validator::new();
+        // The ecp256 intermediate carries non-critical Basic Constraints.
+        let inter = load_cert(&test_key_path("ecp256/inter.cert.der"));
+        assert!(validator
+            .verify_issuer_is_ca(&inter, 0, false, false)
+            .is_ok());
+        assert!(matches!(
+            validator.verify_issuer_is_ca(&inter, 0, false, true),
+            Err(Error::ExtensionError(
+                crate::error::ExtensionError::BasicConstraints(_)
+            ))
+        ));
+    }
+
+    fn with_serial(cert: &Certificate, serial: &[u8]) -> Certificate {
+        let mut result = cert.clone();
+        let tbs = &cert.tbs_certificate;
+        result.tbs_certificate = crate::certificate::TBSCertificate::new(
+            serial.to_vec(),
+            tbs.signature.clone(),
+            tbs.issuer.clone(),
+            tbs.validity.clone(),
+            tbs.subject.clone(),
+            tbs.subject_public_key_info.clone(),
+        );
+        result.tbs_certificate.extensions = tbs.extensions.clone();
+        result
+    }
+
+    fn validate_strict(cert: &Certificate) -> Result<()> {
+        let options = ValidationOptions {
+            check_signature: false,
+            check_time: false,
+            strict_rfc5280: true,
+            ..ValidationOptions::default()
+        };
+        Validator::new().validate(cert, &options)
+    }
+
+    #[test]
+    fn test_strict_rfc5280_serial_number() {
+        let leaf = load_cert(&test_key_path("ecp256/end_responder.cert.der"));
+        assert!(validate_strict(&leaf).is_ok());
+        assert!(validate_strict(&with_serial(&leaf, &[0x80; 20])).is_ok());
+        for serial in [&[0u8][..], &[0x7f; 21]] {
+            let cert = with_serial(&leaf, serial);
+            assert!(matches!(
+                validate_strict(&cert),
+                Err(Error::ParseError(crate::error::ParseError::InvalidInteger(
+                    _
+                )))
+            ));
+            let lenient = ValidationOptions {
+                check_signature: false,
+                check_time: false,
+                ..ValidationOptions::default()
+            };
+            assert!(Validator::new().validate(&cert, &lenient).is_ok());
+        }
+    }
+
+    #[test]
+    fn test_strict_rfc5280_key_identifiers_and_policy_constraints() {
+        let leaf = load_cert(&test_key_path("ecp256/end_responder.cert.der"));
+        let inter = load_cert(&test_key_path("ecp256/inter.cert.der"));
+        let ca = load_cert(&test_key_path("ecp256/ca.cert.der"));
+        let aki = leaf
+            .tbs_certificate
+            .extensions
+            .as_ref()
+            .and_then(|exts| exts.find(&AUTHORITY_KEY_IDENTIFIER))
+            .unwrap()
+            .value()
+            .to_vec();
+        let ski = inter
+            .tbs_certificate
+            .extensions
+            .as_ref()
+            .and_then(|exts| exts.find(&SUBJECT_KEY_IDENTIFIER))
+            .unwrap()
+            .value()
+            .to_vec();
+        let invalid = |cert: &Certificate| {
+            matches!(
+                validate_strict(cert),
+                Err(Error::ExtensionError(
+                    crate::error::ExtensionError::InvalidValue(_)
+                ))
+            )
+        };
+
+        let mut cert = leaf.clone();
+        remove_extension(&mut cert, AUTHORITY_KEY_IDENTIFIER);
+        assert!(invalid(&cert), "missing AKI");
+        set_extension(&mut cert, AUTHORITY_KEY_IDENTIFIER, true, aki.clone());
+        assert!(invalid(&cert), "critical AKI");
+        // authorityCertSerialNumber [2] without a keyIdentifier
+        set_extension(
+            &mut cert,
+            AUTHORITY_KEY_IDENTIFIER,
+            false,
+            vec![0x30, 0x03, 0x82, 0x01, 0x01],
+        );
+        assert!(invalid(&cert), "AKI without keyIdentifier");
+        // A self-issued root may omit the AKI.
+        let mut root = ca.clone();
+        remove_extension(&mut root, AUTHORITY_KEY_IDENTIFIER);
+        assert!(validate_strict(&root).is_ok());
+
+        let mut cert = inter.clone();
+        remove_extension(&mut cert, SUBJECT_KEY_IDENTIFIER);
+        assert!(invalid(&cert), "CA without SKI");
+        set_extension(&mut cert, SUBJECT_KEY_IDENTIFIER, true, ski);
+        assert!(invalid(&cert), "critical SKI");
+
+        // requireExplicitPolicy [0] 0
+        let policy_constraints = vec![0x30, 0x03, 0x80, 0x01, 0x00];
+        let mut cert = inter.clone();
+        set_extension(&mut cert, POLICY_CONSTRAINTS, false, policy_constraints);
+        assert!(invalid(&cert), "non-critical Policy Constraints");
+        assert!(Validator::new()
+            .validate(
+                &cert,
+                &ValidationOptions {
+                    check_signature: false,
+                    check_time: false,
+                    ..ValidationOptions::default()
+                }
+            )
+            .is_ok());
+    }
+
+    #[test]
+    fn test_ml_dsa_key_usage_excludes_key_establishment() {
+        let leaf = load_cert(&test_key_path("mldsa44/end_responder.cert.der"));
+        let lenient = ValidationOptions {
+            check_signature: false,
+            check_time: false,
+            ..ValidationOptions::default()
+        };
+        // digitalSignature, then with keyEncipherment, keyAgreement, decipherOnly
+        let key_usages: [(&[u8], bool); 4] = [
+            (&[0x03, 0x02, 0x07, 0x80], true),
+            (&[0x03, 0x02, 0x05, 0xa0], false),
+            (&[0x03, 0x02, 0x03, 0x88], false),
+            (&[0x03, 0x03, 0x07, 0x80, 0x80], false),
+        ];
+        for (ku, accepted) in key_usages {
+            let mut cert = leaf.clone();
+            set_extension(&mut cert, KEY_USAGE, true, ku.to_vec());
+            // libspdm's ML-DSA sample certificates assert keyEncipherment.
+            assert!(Validator::new().validate(&cert, &lenient).is_ok());
+            let result = validate_strict(&cert);
+            if accepted {
+                assert!(result.is_ok(), "{ku:02x?}: {result:?}");
+            } else {
+                assert!(
+                    matches!(
+                        result,
+                        Err(Error::ConstraintError(
+                            crate::error::ConstraintError::KeyUsageViolation(_)
+                        ))
+                    ),
+                    "{ku:02x?}: {result:?}"
+                );
+            }
+        }
+
+        // The same bits stay valid for a key that can establish keys.
+        let mut ec_leaf = load_cert(&test_key_path("ecp256/end_responder.cert.der"));
+        set_extension(&mut ec_leaf, KEY_USAGE, true, vec![0x03, 0x02, 0x03, 0x88]);
+        assert!(validate_strict(&ec_leaf).is_ok());
+    }
+
+    #[test]
+    fn test_name_constraints_work_is_bounded() {
+        let names = |count: usize| {
+            (0..count)
+                .map(|i| GeneralName::DnsName(format!("h{i}.example.com")))
+                .collect::<Vec<_>>()
+        };
+        let permitted = |count: usize| vec![GeneralName::DnsName("example.com".into()); count];
+
+        let chain = constrained_chain(names(10), permitted(10), vec![]);
+        assert!(validate_constrained_chain(&chain).is_ok());
+
+        let chain = constrained_chain(names(600), permitted(500), vec![]);
+        assert!(matches!(
+            validate_constrained_chain(&chain),
+            Err(Error::ChainError(
+                crate::error::ChainError::NameConstraintViolation(_)
+            ))
+        ));
     }
 
     #[test]
@@ -3721,6 +4053,7 @@ mod tests {
             check_time: false,
             max_chain_depth: 10,
             allow_partial_chain: false,
+            strict_rfc5280: false,
         };
         assert!(Validator::new().validate_chain(&chain, &options).is_ok());
     }
@@ -3764,6 +4097,7 @@ mod tests {
             check_time: false,
             max_chain_depth: 10,
             allow_partial_chain: false,
+            strict_rfc5280: false,
         };
         assert!(Validator::new().validate_chain(&chain, &options).is_ok());
     }

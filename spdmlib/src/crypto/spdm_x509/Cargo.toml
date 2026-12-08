@@ -46,6 +46,7 @@ default = []
 std = ["der/std", "log/std", "conquer-once/std"]
 alloc = ["der/alloc"]
 fuzzing = []
+strict-rfc5280 = []
 
 [lib]
 name = "spdm_x509"
