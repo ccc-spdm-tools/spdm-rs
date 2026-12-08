@@ -1,10 +1,114 @@
-# x509-limbo conformance fixtures
+# x509-limbo conformance
 
-The `spdm_x509` tests use curated certificate-path cases from
-[C2SP/x509-limbo](https://github.com/C2SP/x509-limbo). Tests never access the
-network: fixtures are generated from a local checkout pinned by
-`spdmlib/src/crypto/spdm_x509/etc/x509_limbo_capabilities.json` and committed to
-the repository.
+spdm-rs certificate-chain acceptance is checked against
+[C2SP/x509-limbo](https://github.com/C2SP/x509-limbo) at the revision pinned by
+`spdmlib/src/crypto/spdm_x509/etc/x509_limbo_capabilities.json` in two ways:
+
+- The [full-corpus harness](#full-corpus-harness) runs every upstream testcase
+  through each production crypto backend and compares the outcomes with a
+  committed baseline of known divergences.
+- The [curated fixtures](#curated-fixtures) run a classified subset offline in
+  `cargo test -p spdm_x509`, adding signature-corruption variants and rejection
+  categories.
+
+## Full-corpus harness
+
+`test/x509-limbo` reads the upstream `limbo.json` and treats each testcase as a
+peer that may send any ordered chain built from its certificates. It searches
+leaf-to-root paths that end at a trusted self-signed root, which plays the
+provisioned trust anchor, and accepts the testcase if one path passes:
+
+- the chain validation of `spdm_x509::x509::chain::verify_cert_chain_with_backend`
+  with the selected backend (`RingBackend`, `AwsLcBackend`, or `MbedtlsBackend`),
+  with time decisions disabled; and
+- spdmlib's `check_leaf_certificate` for a Responder leaf.
+
+A trusted certificate that is not a self-signed root cannot be an anchor, as in
+spdmlib. The SPDM 1.4 field profile, framing, and RootHash are not applied:
+x509-limbo certificates are generic X.509, not SPDM certificates.
+
+```sh
+curl -fsSL -o limbo.json \
+  https://raw.githubusercontent.com/C2SP/x509-limbo/<revision>/limbo.json
+cargo run --release -p x509-limbo -- limbo.json --revision <revision> \
+  --baseline test/x509-limbo/baseline/ring.json
+cargo run --release -p x509-limbo --no-default-features --features aws-lc -- \
+  limbo.json --revision <revision> --baseline test/x509-limbo/baseline/aws-lc.json
+```
+
+The run fails if any outcome differs from the baseline in either direction.
+After reviewing the change, rerun with `--update`. The `x509-limbo` workflow
+runs the harness for all three backends on every pull request.
+
+Each baseline lists by id every testcase that spdm-rs accepts although upstream
+expects a failure (`wrongly_accepted`), and every testcase that it rejects
+although upstream expects success (`wrongly_rejected`, with the error). An
+accepted testcase is only counted (`unmodelled`) when its expected failure
+needs an input that the harness does not evaluate: CRLs, a TLS peer name that
+is not in the leaf subjectAltName, or a certificate outside its validity at
+the upstream validation time.
+
+Results for all 9,807 testcases at `b12423782a`:
+
+| Backend | Match upstream | Unmodelled input | Wrongly accepted | Wrongly rejected |
+| --- | --- | --- | --- | --- |
+| Ring | 7,001 | 2,742 | 55 | 9 |
+| AWS-LC | 7,002 | 2,742 | 57 | 6 |
+| mbedTLS | 7,000 | 2,742 | 56 | 9 |
+
+The unmodelled inputs are 2,713 TLS peer names (mostly BetterTLS Name
+Constraints testcases), 15 CRL testcases, and 14 expired or not-yet-valid
+certificates.
+
+Wrongly accepted on every backend:
+
+- **Intermediates without Basic Constraints** (`bettertls::pathbuilding`,
+  6 testcases): an intermediate that asserts `keyCertSign` but has no Basic
+  Constraints is accepted as a CA (`Validator::verify_issuer_is_ca`). The SPDM
+  1.4 field profile rejects it.
+- **TLS EKU policy**: an intermediate restricted to `emailProtection`
+  (`bettertls::pathbuilding`, 6 testcases), and `rfc5280::eku::ee-wrong-eku`.
+- **RFC 5280 rules not enforced**: AKI/SKI presence and criticality
+  (`rfc5280::aki`, `rfc5280::ski`), non-critical policy constraints
+  (`rfc5280::pc::ica-noncritical-pc`), zero and over-long serial numbers
+  (`rfc5280::serial`; the SPDM 1.4 profile rejects a zero serial), and root
+  Basic Constraints that are missing or non-critical (see #457).
+- **Resource limits**: `pathological::nc-dos-1` and `nc-dos-2` expect the
+  verifier to stop after a bounded amount of Name Constraints work.
+- **Upstream logical depth**: `pathlen::max-chain-depth-*-exhausted` uses a
+  `max_chain_depth` input that the harness does not pass.
+- **Web PKI policy** (`webpki::*`, 27 testcases): AKI on roots, common-name
+  matching, EKU rules, forbidden key types and sizes, malformed AIA,
+  public-suffix wildcards, and SAN criticality.
+
+Wrongly rejected on every backend:
+
+- A trust anchor that is not a self-signed root (`cve::cve-2024-0567`,
+  `rfc5280::root-and-intermediate-swapped`).
+- SPDM leaf rules: a CA certificate or a path length in the leaf
+  (`rfc5280::ca-as-leaf`, `pathlen::validation-ignores-pathlen-in-leaf`).
+- Name Constraints fail closed on a wildcard dNSName and require a critical
+  extension (`webpki::nc::nc-permits-dns-san-pattern`,
+  `webpki::nc::permitted-dns-match-noncritical`).
+
+Backend differences:
+
+- The Ring and mbedTLS backends do not verify ML-DSA themselves (mbedTLS
+  dispatches it to a registered PQC verifier, which the harness does not
+  register), so `rfc9881::ml-dsa-*` are wrongly rejected. AWS-LC verifies
+  them, but accepts ML-DSA leaves that assert
+  `keyAgreement` or `keyEncipherment` (`rfc9881::ml-dsa-44-key-agreement`,
+  `rfc9881::ml-dsa-44-key-encipherment`); on Ring and mbedTLS these are
+  rejected only because ML-DSA is unsupported.
+- mbedTLS accepts a 1,024-bit RSA root
+  (`webpki::forbidden-weak-rsa-key-in-root`); Ring and AWS-LC require at least
+  2,048 bits.
+
+## Curated fixtures
+
+The `spdm_x509` unit tests use curated certificate-path cases from x509-limbo.
+These tests never access the network: fixtures are generated from a local
+checkout at the pinned revision and committed to the repository.
 
 Each manifest entry has one of these statuses:
 
@@ -20,8 +124,8 @@ python3 sh_script/update_x509_limbo.py /path/to/x509-limbo/limbo.json
 ```
 
 Use `--check` in automation to detect fixture drift without modifying files.
-The `x509-limbo fixtures` workflow runs the importer tests and this check
-against the pinned revision whenever the importer or fixtures change.
+The `x509-limbo` workflow runs the importer tests and this check against the
+pinned revision.
 For a standalone `limbo.json`, pass its verified commit using
 `--source-revision`. The importer rejects an unpinned or mismatched revision,
 missing testcase IDs, duplicate classifications, unknown statuses, and outputs
@@ -32,11 +136,11 @@ The certificate-validation runner does not use private keys, so the importer
 omits that field rather than vendoring unnecessary key material. Certificate
 PEMs, expected results, and source provenance remain unchanged.
 
-The current Rust adapter assembles a single leaf-to-root chain. Do not classify
-path-building cases with alternate or unrelated intermediates as `supported`
-until the runner can treat untrusted intermediates as a candidate pool.
+The curated runner assembles a single leaf-to-root chain. Do not classify
+path-building cases with alternate or unrelated intermediates as `supported`;
+the full-corpus harness covers them.
 
-## Current suites
+### Current suites
 
 All three suites enable signature and extension validation and disable
 time-based decisions. Their selected cases do not require a validation time,
@@ -70,8 +174,8 @@ path behavior, not permission to omit mandatory SPDM leaf fields.
 
 The manifest classifies all 55 pinned `rfc5280::nc` cases: 53 supported and two
 requiring path discovery. Across the three suites, it classifies 88 cases:
-69 supported, 11 unsupported, and eight not applicable. It does not classify
-the entire 9,807-case upstream corpus.
+69 supported, 11 unsupported, and eight not applicable. The full-corpus harness
+runs all 9,807 upstream cases.
 
 Explicit skips include time-based acceptance, TLS-purpose EKU, alternate-path
 discovery, and CA-as-final-target cases. Unsupported entries include ML-DSA
@@ -271,7 +375,7 @@ algorithm or parsing failure must not stand in for the rule under test.
 | S06 | Check certificate-chain framing and RootHash using the selected hash algorithm. DSP0274 10.7, Table 39; certificate retrieval in 10.9. | [Chain tests][chain] cover header parsing and hashing; [shared peer chain verification][peer-chain] checks the Length field per version and the RootHash. [Framing tests][framing-tests]: `framing_and_root_hash_mismatches_are_rejected_in_both_directions`; [retrieval tests][retrieval-tests] include `test_case0_send_receive_spdm_certificate` and `test_handle_spdm_certificate_partial_response`. | **Partial.** Add wrong-hash-selection cases through every backend's certificate callback. |
 | S07 | Requester and Responder certificate retrieval exchange roles for mutual authentication. DSP0274 10.9.1. | [Acceptance tests][native-tests] run signed field/model, role-EKU, differing negotiated-curve, and mixed-issuer cases in both directions. Both directions check peer-role EKU; 1.2+ uses peer-role classical/PQC key selections; Requester multi-key DIGESTS metadata remains separately gated to 1.4. | **Partial.** Peer roles and selected key algorithms are wired for 1.2-1.4, with additional fields/leaf models for 1.4. Extend actual PQC protocol acceptance and the remaining capability combinations before claiming full symmetry. |
 | S08 | Establish trust in the root separately from verifying a chain's internal consistency. DSP0274 7.2.1.1 and 10.7; deployment trust provisioning is an explicit input. | [Shared peer chain verification][peer-chain] compares provisioned roots when present and allows an unprovisioned mode. [Framing tests][framing-tests]: `root_trust_policy_provisioned_match_mismatch_and_unprovisioned_modes`; [omitted-root tests][omitted-root] cover the same policies for an omitted root. | **Partial.** A valid RootHash or self-signature must not be reported as proof that a root is authorized. Do not change the unprovisioned policy as part of test expansion. |
-| S09 | Results should be consistent for each backend's supported algorithm set. Test strategy for the preceding requirements, not a separate wire-protocol requirement. | The [shared backend matrix][role-backend-tests] runs signed EKU, classical key selection, mixed-issuer, and corruption cases through Ring, AWS-LC, and mbedTLS callbacks; AWS-LC also checks ML-DSA key matching and signatures. Generic Limbo still uses its test-only Ring backend. | **Partial.** Extend signature-parameter/PQC coverage across backends, reporting unsupported algorithms explicitly. |
+| S09 | Results should be consistent for each backend's supported algorithm set. Test strategy for the preceding requirements, not a separate wire-protocol requirement. | The [shared backend matrix][role-backend-tests] runs signed EKU, classical key selection, mixed-issuer, and corruption cases through Ring, AWS-LC, and mbedTLS callbacks; AWS-LC also checks ML-DSA key matching and signatures. The [full-corpus harness](#full-corpus-harness) runs every x509-limbo testcase through the Ring, AWS-LC, and mbedTLS backends and records their differences. | **Partial.** Extend signature-parameter/PQC coverage across backends, reporting unsupported algorithms explicitly. Address the backend differences recorded by the harness: mbedTLS accepts a 1,024-bit RSA root, and AWS-LC accepts ML-DSA leaves with `keyAgreement`/`keyEncipherment`. |
 
 ### Explicit exclusions
 

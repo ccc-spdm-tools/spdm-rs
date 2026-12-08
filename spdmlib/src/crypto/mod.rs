@@ -16,6 +16,9 @@ mod crypto_null;
 #[cfg(feature = "spdm-ring")]
 mod spdm_ring;
 
+#[cfg(feature = "spdm-ring")]
+pub use spdm_ring::cert_operation_impl::RingBackend;
+
 pub use crypto_callbacks::{
     SpdmAead, SpdmAsymVerify, SpdmCertOperation, SpdmCryptoRandom, SpdmDhe, SpdmDheKeyExchange,
     SpdmHash, SpdmHkdf, SpdmHmac, SpdmKemCipherTextExchange, SpdmKemDecap, SpdmKemEncap,
