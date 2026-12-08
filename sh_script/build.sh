@@ -261,6 +261,11 @@ run_basic_test() {
         echo "Running ML-DSA certificate-chain tests finished..."
     fi
 
+    if [[ "${RUN_REQUESTER_FEATURES}" == *"spdm-mbedtls"* ]]; then
+        echo "Running mbedTLS backend tests (spdmlib_crypto_mbedtls)..."
+        echo_command cargo test -p spdmlib_crypto_mbedtls --lib -- --test-threads=1
+    fi
+
     if [[ "${RUN_REQUESTER_FEATURES}" == *"spdm-ring"* ]]; then
         echo_command cargo test -p spdmlib \
             --features="spdm-ring,chacha20-poly1305" \
