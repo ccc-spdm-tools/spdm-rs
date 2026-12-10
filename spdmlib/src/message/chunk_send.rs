@@ -87,7 +87,7 @@ impl SpdmCodec for SpdmChunkSendRequestPayload {
         } // Reserved
         let chunk_size = u32::read(r)?; // Chunk Size
         let large_message_size = if chunk_seq_num == 0 {
-            u32::read(r) // Large Message Size
+            Some(u32::read(r)?) // Large Message Size
         } else {
             None
         };
@@ -101,7 +101,10 @@ impl SpdmCodec for SpdmChunkSendRequestPayload {
                 return None;
             }
         } else if chunk_size as usize
-            > context.chunk_context.chunk_message_size - context.chunk_context.transferred_size
+            > context
+                .chunk_context
+                .chunk_message_size
+                .checked_sub(context.chunk_context.transferred_size)?
         {
             return None;
         }

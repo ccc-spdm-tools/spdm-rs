@@ -4,7 +4,8 @@
 
 //! Session-binding tests for the chunked-transfer handlers: a CHUNK_GET /
 //! CHUNK_SEND that arrives on a session different from the one the transfer was
-//! staged for must be rejected with ERROR/UnexpectedRequest.
+//! staged for must be rejected with ERROR/UnexpectedRequest. Malformed CHUNK_SEND
+//! requests must be rejected with ERROR/InvalidRequest.
 
 use super::ResponderContext;
 use crate::common::{
@@ -277,6 +278,55 @@ fn chunk_send_foreign_session_does_not_reset_owner_transfer() {
     );
     assert_eq!(ctx.common.chunk_context.session_id, Some(0x1234));
     assert_eq!(ctx.common.chunk_context.chunk_message_size, 64);
+}
+
+// ── Malformed CHUNK_SEND ──
+
+/// Raw SPDM 1.2 CHUNK_SEND: header, Param1, Param2, ChunkSeqNo (u16), Reserved,
+/// ChunkSize, optional LargeMessageSize, then `chunk_size` bytes of chunk data.
+fn raw_chunk_send(seq: u16, chunk_size: u32, large_message_size: Option<u32>) -> Vec<u8> {
+    let mut req = Vec::from([0x12u8, 0x85, 0x00, 0x00]);
+    req.extend_from_slice(&seq.to_le_bytes());
+    req.extend_from_slice(&[0x00, 0x00]);
+    req.extend_from_slice(&chunk_size.to_le_bytes());
+    if let Some(size) = large_message_size {
+        req.extend_from_slice(&size.to_le_bytes());
+    }
+    req.resize(req.len() + chunk_size as usize, 0xAA);
+    req
+}
+
+fn assert_chunk_send_rejected(ctx: &mut ResponderContext, req: &[u8]) {
+    let mut buf = [0u8; 1024];
+    let mut w = Writer::init(&mut buf);
+    let (res, resp) = ctx.handle_spdm_chunk_send(None, req, &mut w);
+    assert!(res.is_err());
+    let resp = resp.unwrap();
+    assert_eq!(resp[1], SpdmRequestResponseCode::SpdmResponseError.get_u8());
+    assert_eq!(resp[2], SpdmErrorCode::SpdmErrorInvalidRequest.get_u8());
+    assert_eq!(ctx.common.chunk_context.chunk_status, SpdmChunkStatus::Idle);
+}
+
+#[test]
+fn first_chunk_send_without_large_message_size_is_rejected() {
+    let mut ctx = new_responder();
+    assert_chunk_send_rejected(&mut ctx, &raw_chunk_send(0, 0, None));
+}
+
+#[test]
+fn non_first_chunk_send_without_transfer_is_rejected() {
+    let mut ctx = new_responder();
+    assert_chunk_send_rejected(&mut ctx, &raw_chunk_send(1, 0, None));
+}
+
+#[test]
+fn first_chunk_larger_than_large_message_size_is_rejected() {
+    let mut ctx = new_responder();
+    let large_message_size = config::SPDM_MIN_DATA_TRANSFER_SIZE as u32;
+    assert_chunk_send_rejected(
+        &mut ctx,
+        &raw_chunk_send(0, large_message_size + 1, Some(large_message_size)),
+    );
 }
 
 #[test]

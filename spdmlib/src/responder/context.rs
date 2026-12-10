@@ -975,7 +975,9 @@ impl ResponderContext {
             SpdmChunkSendRequestPayload::spdm_read(&mut self.common, &mut reader);
         if let Some(chunk_send_request) = chunk_send_request {
             if self.common.chunk_context.chunk_status == common::SpdmChunkStatus::Idle {
-                let large_message_size = chunk_send_request.large_message_size.unwrap() as usize;
+                // Missing only when ChunkSeqNo != 0, which is rejected below.
+                let large_message_size =
+                    chunk_send_request.large_message_size.unwrap_or(0) as usize;
                 let max_chunk_size = (config::SPDM_DATA_TRANSFER_SIZE
                     - SPDM_VERSION_1_2_OFFSET_OF_SPDM_CHUNK_IN_FIRST_CHUNK_SEND)
                     as u32;
@@ -996,6 +998,7 @@ impl ResponderContext {
                         .chunk_sender_attributes
                         .contains(SpdmChunkSenderAttributes::LAST_CHUNK)
                     || chunk_send_request.chunk_size > max_chunk_size
+                    || chunk_send_request.chunk_size as usize > large_message_size
                 {
                     error!("!!! invalid chunk send request, first chunk send is expected or request contains illegal data !!!\n");
                     self.write_spdm_error(SpdmErrorCode::SpdmErrorInvalidRequest, 0, writer);
