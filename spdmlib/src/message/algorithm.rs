@@ -568,6 +568,8 @@ impl SpdmCodec for SpdmAlgorithmsResponsePayload {
             let mut kem_present = false;
             let mut current_type = SpdmAlgType::Unknown(0);
             let mut dhe_sel = SpdmDheAlgo::default();
+            let mut aead_sel = SpdmAeadAlgo::default();
+            let mut key_schedule_sel = SpdmKeyScheduleAlgo::default();
             let mut req_asym_sel = SpdmReqAsymAlgo::default();
             let mut pqc_req_asym_sel = SpdmPqcReqAsymAlgo::default();
             let mut kem_sel = SpdmKemAlgo::default();
@@ -593,28 +595,8 @@ impl SpdmCodec for SpdmAlgorithmsResponsePayload {
                             return None;
                         }
                         aead_present = true;
-                        let aead_sel = v;
+                        aead_sel = v;
                         if !aead_sel.is_no_more_than_one_selected() {
-                            return None;
-                        }
-                        if ((context
-                            .negotiate_info
-                            .rsp_capabilities_sel
-                            .contains(SpdmResponseCapabilityFlags::ENCRYPT_CAP)
-                            && context
-                                .negotiate_info
-                                .req_capabilities_sel
-                                .contains(SpdmRequestCapabilityFlags::ENCRYPT_CAP))
-                            || (context
-                                .negotiate_info
-                                .rsp_capabilities_sel
-                                .contains(SpdmResponseCapabilityFlags::MAC_CAP)
-                                && context
-                                    .negotiate_info
-                                    .req_capabilities_sel
-                                    .contains(SpdmRequestCapabilityFlags::MAC_CAP)))
-                            && !aead_sel.is_valid_one_select()
-                        {
                             return None;
                         }
                     }
@@ -633,32 +615,8 @@ impl SpdmCodec for SpdmAlgorithmsResponsePayload {
                             return None;
                         }
                         key_schedule_present = true;
-                        let key_schedule_sel = v;
+                        key_schedule_sel = v;
                         if !key_schedule_sel.is_no_more_than_one_selected() {
-                            return None;
-                        }
-                        if ((context
-                            .negotiate_info
-                            .rsp_capabilities_sel
-                            .contains(SpdmResponseCapabilityFlags::KEY_EX_CAP)
-                            && context
-                                .negotiate_info
-                                .req_capabilities_sel
-                                .contains(SpdmRequestCapabilityFlags::KEY_EX_CAP))
-                            || ((context
-                                .negotiate_info
-                                .rsp_capabilities_sel
-                                .contains(SpdmResponseCapabilityFlags::PSK_CAP_WITHOUT_CONTEXT)
-                                || context
-                                    .negotiate_info
-                                    .rsp_capabilities_sel
-                                    .contains(SpdmResponseCapabilityFlags::PSK_CAP_WITH_CONTEXT))
-                                && context
-                                    .negotiate_info
-                                    .req_capabilities_sel
-                                    .contains(SpdmRequestCapabilityFlags::PSK_CAP)))
-                            && !key_schedule_sel.is_valid_one_select()
-                        {
                             return None;
                         }
                     }
@@ -695,6 +653,51 @@ impl SpdmCodec for SpdmAlgorithmsResponsePayload {
                 *algo = alg;
             }
             if dhe_sel.is_valid_one_select() && kem_sel.is_valid_one_select() {
+                return None;
+            }
+            // An omitted AEAD or KeySchedule structure means nothing was selected.
+            if ((context
+                .negotiate_info
+                .rsp_capabilities_sel
+                .contains(SpdmResponseCapabilityFlags::ENCRYPT_CAP)
+                && context
+                    .negotiate_info
+                    .req_capabilities_sel
+                    .contains(SpdmRequestCapabilityFlags::ENCRYPT_CAP))
+                || (context
+                    .negotiate_info
+                    .rsp_capabilities_sel
+                    .contains(SpdmResponseCapabilityFlags::MAC_CAP)
+                    && context
+                        .negotiate_info
+                        .req_capabilities_sel
+                        .contains(SpdmRequestCapabilityFlags::MAC_CAP)))
+                && !aead_sel.is_valid_one_select()
+            {
+                return None;
+            }
+            if ((context
+                .negotiate_info
+                .rsp_capabilities_sel
+                .contains(SpdmResponseCapabilityFlags::KEY_EX_CAP)
+                && context
+                    .negotiate_info
+                    .req_capabilities_sel
+                    .contains(SpdmRequestCapabilityFlags::KEY_EX_CAP))
+                || ((context
+                    .negotiate_info
+                    .rsp_capabilities_sel
+                    .contains(SpdmResponseCapabilityFlags::PSK_CAP_WITHOUT_CONTEXT)
+                    || context
+                        .negotiate_info
+                        .rsp_capabilities_sel
+                        .contains(SpdmResponseCapabilityFlags::PSK_CAP_WITH_CONTEXT))
+                    && context
+                        .negotiate_info
+                        .req_capabilities_sel
+                        .contains(SpdmRequestCapabilityFlags::PSK_CAP)))
+                && !key_schedule_sel.is_valid_one_select()
+            {
                 return None;
             }
             if (context
@@ -1278,6 +1281,64 @@ mod tests {
         let spdm_algorithms_response_payload =
             SpdmAlgorithmsResponsePayload::spdm_read(&mut context, &mut reader);
         assert!(spdm_algorithms_response_payload.is_none());
+    }
+
+    #[test]
+    fn test_case4_spdm_algorithms_response_payload_rejects_omitted_aead_or_key_schedule() {
+        let mut alg_struct =
+            gen_array_clone(SpdmAlgStruct::default(), MAX_SUPPORTED_ALG_STRUCTURE_COUNT);
+        alg_struct[0] = SpdmAlgStruct {
+            alg_type: SpdmAlgType::SpdmAlgTypeDHE,
+            alg_supported: SpdmAlg::SpdmAlgoDhe(SpdmDheAlgo::SECP_384_R1),
+        };
+        alg_struct[1] = SpdmAlgStruct {
+            alg_type: SpdmAlgType::SpdmAlgTypeAEAD,
+            alg_supported: SpdmAlg::SpdmAlgoAead(SpdmAeadAlgo::AES_256_GCM),
+        };
+        alg_struct[2] = SpdmAlgStruct {
+            alg_type: SpdmAlgType::SpdmAlgTypeKeySchedule,
+            alg_supported: SpdmAlg::SpdmAlgoKeySchedule(SpdmKeyScheduleAlgo::SPDM_KEY_SCHEDULE),
+        };
+        let complete = SpdmAlgorithmsResponsePayload {
+            measurement_specification_sel: SpdmMeasurementSpecification::empty(),
+            other_params_selection: SpdmAlgoOtherParams::OPAQUE_DATA_FMT1,
+            measurement_hash_algo: SpdmMeasurementHashAlgo::empty(),
+            base_asym_sel: SpdmBaseAsymAlgo::TPM_ALG_ECDSA_ECC_NIST_P384,
+            base_hash_sel: SpdmBaseHashAlgo::TPM_ALG_SHA_384,
+            pqc_asym_sel: SpdmPqcAsymAlgo::empty(),
+            mel_specification_sel: SpdmMelSpecification::empty(),
+            alg_struct_count: 3,
+            alg_struct,
+        };
+        let mut without_aead = complete.clone();
+        without_aead.alg_struct_count = 2;
+        without_aead.alg_struct[1] = without_aead.alg_struct[2].clone();
+        let mut without_key_schedule = complete.clone();
+        without_key_schedule.alg_struct_count = 2;
+
+        create_spdm_context!(context);
+        context.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion14;
+        context.negotiate_info.req_capabilities_sel = SpdmRequestCapabilityFlags::ENCRYPT_CAP
+            | SpdmRequestCapabilityFlags::MAC_CAP
+            | SpdmRequestCapabilityFlags::KEY_EX_CAP;
+        context.negotiate_info.rsp_capabilities_sel = SpdmResponseCapabilityFlags::ENCRYPT_CAP
+            | SpdmResponseCapabilityFlags::MAC_CAP
+            | SpdmResponseCapabilityFlags::KEY_EX_CAP;
+
+        for (payload, accepted) in [
+            (complete, true),
+            (without_aead, false),
+            (without_key_schedule, false),
+        ] {
+            let u8_slice = &mut [0u8; 64];
+            let mut writer = Writer::init(u8_slice);
+            assert!(payload.spdm_encode(&mut context, &mut writer).is_ok());
+            let mut reader = Reader::init(u8_slice);
+            assert_eq!(
+                SpdmAlgorithmsResponsePayload::spdm_read(&mut context, &mut reader).is_some(),
+                accepted
+            );
+        }
     }
 }
 
