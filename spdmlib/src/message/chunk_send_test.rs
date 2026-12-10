@@ -64,6 +64,34 @@ fn test_chunk_send_struct() {
 }
 
 #[test]
+fn test_chunk_send_rejects_first_chunk_without_large_message_size() {
+    create_spdm_context!(context);
+    let context = &mut context;
+    context.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion12;
+    context.chunk_context.chunk_status = common::SpdmChunkStatus::Idle;
+
+    // Param1, Param2, ChunkSeqNo = 0, Reserved, ChunkSize = 0, no LargeMessageSize.
+    let bytes = [0x00u8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+    let reader = &mut Reader::init(&bytes);
+    assert!(SpdmChunkSendRequestPayload::spdm_read(context, reader).is_none());
+}
+
+#[test]
+fn test_chunk_send_rejects_transferred_size_past_message_size() {
+    create_spdm_context!(context);
+    let context = &mut context;
+    context.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion12;
+    context.chunk_context.chunk_status = common::SpdmChunkStatus::ChunkSendAndAck;
+    context.chunk_context.chunk_message_size = 42;
+    context.chunk_context.transferred_size = 100;
+
+    // Param1, Param2, ChunkSeqNo = 1, Reserved, ChunkSize = 0.
+    let bytes = [0x00u8, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+    let reader = &mut Reader::init(&bytes);
+    assert!(SpdmChunkSendRequestPayload::spdm_read(context, reader).is_none());
+}
+
+#[test]
 fn test_chunk_send_ack_struct() {
     create_spdm_context!(context);
     let context = &mut context;
