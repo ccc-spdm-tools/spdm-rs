@@ -17,7 +17,7 @@ fn test_chunk_send_struct() {
     let u8_slice = &mut [0u8; config::SPDM_SENDER_DATA_TRANSFER_SIZE];
     let writer = &mut Writer::init(u8_slice);
 
-    context.chunk_context.chunk_message_size = 0x100;
+    context.chunk_context.chunk_message_size = config::MAX_SPDM_MSG_SIZE;
     context.chunk_context.chunk_message_data = [0u8; config::MAX_SPDM_MSG_SIZE];
     context.chunk_context.transferred_size = 0;
     assert!(context.chunk_context.chunk_message_size <= config::MAX_SPDM_MSG_SIZE);
@@ -61,6 +61,66 @@ fn test_chunk_send_struct() {
     assert_eq!(read_request.chunk_seq_num, 0);
     assert_eq!(read_request.chunk_size, chunk_size as u32);
     assert_eq!(read_request.large_message_size.unwrap(), large_message_size);
+}
+
+#[test]
+fn test_chunk_send_rejects_first_chunk_larger_than_large_message_size() {
+    create_spdm_context!(context);
+    let context = &mut context;
+    context.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion12;
+    context.chunk_context.chunk_status = common::SpdmChunkStatus::Idle;
+    context.chunk_context.chunk_message_size = 0;
+    context.chunk_context.transferred_size = 0;
+
+    // Param1 = 0, Param2 = handle, ChunkSeqNo = 0, Reserved, then ChunkSize = 64
+    // and LargeMessageSize = 42, followed by 64 bytes of chunk data.
+    let bytes = &mut [0xa5u8; 14 + 64];
+    bytes[..6].copy_from_slice(&[0x00, 0x01, 0x00, 0x00, 0x00, 0x00]);
+    LittleEndian::write_u32(&mut bytes[6..10], 64);
+    LittleEndian::write_u32(&mut bytes[10..14], 42);
+
+    let reader = &mut Reader::init(bytes);
+    assert!(SpdmChunkSendRequestPayload::spdm_read(context, reader).is_none());
+    assert_eq!(context.chunk_context.transferred_size, 0);
+}
+
+#[test]
+fn test_chunk_send_rejects_chunk_past_the_large_message_size() {
+    create_spdm_context!(context);
+    let context = &mut context;
+    context.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion12;
+    context.chunk_context.chunk_status = common::SpdmChunkStatus::ChunkSendAndAck;
+    context.chunk_context.chunk_message_size = 42;
+    context.chunk_context.transferred_size = 64;
+
+    // ChunkSeqNo = 1, ChunkSize = 8: already past the 42 bytes announced by the
+    // first chunk, so the remaining size must not wrap around.
+    let bytes = &mut [0xa5u8; 10 + 8];
+    bytes[..6].copy_from_slice(&[0x00, 0x01, 0x01, 0x00, 0x00, 0x00]);
+    LittleEndian::write_u32(&mut bytes[6..10], 8);
+
+    let reader = &mut Reader::init(bytes);
+    assert!(SpdmChunkSendRequestPayload::spdm_read(context, reader).is_none());
+    assert_eq!(context.chunk_context.transferred_size, 64);
+}
+
+#[test]
+fn test_chunk_send_rejects_later_chunk_without_a_transfer_in_progress() {
+    create_spdm_context!(context);
+    let context = &mut context;
+    context.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion12;
+    context.chunk_context.chunk_status = common::SpdmChunkStatus::Idle;
+    context.chunk_context.chunk_message_size = 0;
+    context.chunk_context.transferred_size = 0;
+
+    // ChunkSeqNo = 1 carries no LargeMessageSize, so it is only meaningful once a
+    // first chunk has announced one.
+    let bytes = &mut [0u8; 10];
+    bytes[..6].copy_from_slice(&[0x00, 0x01, 0x01, 0x00, 0x00, 0x00]);
+    LittleEndian::write_u32(&mut bytes[6..10], 0);
+
+    let reader = &mut Reader::init(bytes);
+    assert!(SpdmChunkSendRequestPayload::spdm_read(context, reader).is_none());
 }
 
 #[test]

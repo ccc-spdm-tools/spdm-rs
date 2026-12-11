@@ -93,17 +93,24 @@ impl SpdmCodec for SpdmChunkSendRequestPayload {
         };
 
         if chunk_seq_num == 0 {
-            if context.chunk_context.chunk_status == common::SpdmChunkStatus::Idle
-                && chunk_size <= config::MAX_SPDM_MSG_SIZE as u32
+            let large_message_size = large_message_size? as usize;
+            if context.chunk_context.chunk_status != common::SpdmChunkStatus::Idle
+                || large_message_size > config::MAX_SPDM_MSG_SIZE
+                || chunk_size as usize > large_message_size
             {
-                context.chunk_context.transferred_size = 0;
-            } else {
                 return None;
             }
-        } else if chunk_size as usize
-            > context.chunk_context.chunk_message_size - context.chunk_context.transferred_size
-        {
-            return None;
+            context.chunk_context.transferred_size = 0;
+        } else {
+            let remaining = context
+                .chunk_context
+                .chunk_message_size
+                .saturating_sub(context.chunk_context.transferred_size);
+            if context.chunk_context.chunk_status != common::SpdmChunkStatus::ChunkSendAndAck
+                || chunk_size as usize > remaining
+            {
+                return None;
+            }
         }
 
         let data_slice = r.take(chunk_size as usize)?;
