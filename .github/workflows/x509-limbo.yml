@@ -1,0 +1,118 @@
+name: x509-limbo
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUST_TOOLCHAIN: 1.93.0
+  TOOLCHAIN_PROFILE: minimal
+  LIMBO_MANIFEST: spdmlib/src/crypto/spdm_x509/etc/x509_limbo_capabilities.json
+
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download limbo.json at the pinned revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["source"]["revision"])' "$LIMBO_MANIFEST")
+          if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "invalid x509-limbo revision: $revision" >&2
+            exit 1
+          fi
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/limbo.json" \
+            "https://raw.githubusercontent.com/C2SP/x509-limbo/${revision}/limbo.json"
+          echo "LIMBO_REVISION=$revision" >> "$GITHUB_ENV"
+
+      - name: Test the fixture importer
+        run: PYTHONPATH=sh_script python3 -m unittest sh_script/test_update_x509_limbo.py
+
+      - name: Check the curated fixtures
+        run: |
+          python3 sh_script/update_x509_limbo.py --check \
+            --source-revision "$LIMBO_REVISION" "$RUNNER_TEMP/limbo.json"
+
+  harness:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: ring
+            features: ""
+          - backend: aws-lc
+            features: "--no-default-features --features aws-lc"
+          - backend: mbedtls
+            features: "--no-default-features --features mbedtls"
+    steps:
+      - name: install NASM
+        uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+
+      - name: Install LLVM and Clang
+        uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
+        with:
+          version: "14.0"
+          directory: ${{ runner.temp }}/llvm
+
+      # The pinned bindgen 0.65 used by mbedtls needs LLVM 14's libclang.
+      - name: Point bindgen at the pinned libclang
+        shell: bash
+        run: echo "LIBCLANG_PATH=${{ runner.temp }}/llvm/lib" >> "$GITHUB_ENV"
+
+      - name: Checkout sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Install toolchain
+        uses: actions-rs/toolchain@16499b5e05bf2e26879000db0c1d13f7e13fa3af # v1.0.7
+        with:
+          profile: ${{ env.TOOLCHAIN_PROFILE }}
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          override: true
+
+      - name: Apply patch
+        shell: bash
+        run: ./sh_script/pre-build.sh
+
+      - name: Cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: x509-limbo-${{ matrix.backend }}
+
+      - name: Download limbo.json at the pinned revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["source"]["revision"])' "$LIMBO_MANIFEST")
+          if [[ ! "$revision" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "invalid x509-limbo revision: $revision" >&2
+            exit 1
+          fi
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/limbo.json" \
+            "https://raw.githubusercontent.com/C2SP/x509-limbo/${revision}/limbo.json"
+          echo "LIMBO_REVISION=$revision" >> "$GITHUB_ENV"
+
+      - name: Run every x509-limbo testcase
+        shell: bash
+        env:
+          FEATURES: ${{ matrix.features }}
+          BACKEND: ${{ matrix.backend }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo run --release -p x509-limbo $FEATURES -- "$RUNNER_TEMP/limbo.json" \
+            --revision "$LIMBO_REVISION" --baseline "test/x509-limbo/baseline/$BACKEND.json"
