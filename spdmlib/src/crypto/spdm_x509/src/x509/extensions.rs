@@ -184,6 +184,10 @@ impl KeyUsage {
     ///
     /// The raw bytes are stored as a big-endian u16 so that the MSB of byte 0
     /// maps to bit 15. This matches the constant definitions above.
+    ///
+    /// KeyUsage defines nine bits, so the body holds one or two content bytes.
+    /// Any other length is rejected: RFC 5280 4.2.1.3 requires at least one bit
+    /// to be set, and a longer body cannot encode this extension.
     pub fn from_der(bytes: &[u8]) -> Result<Self, der::Error> {
         let bit_string = der::asn1::BitString::from_der(bytes)?;
         let raw_bytes = bit_string.raw_bytes();
@@ -191,7 +195,12 @@ impl KeyUsage {
         let bits = match raw_bytes.len() {
             1 => u16::from_be_bytes([raw_bytes[0], 0]),
             2 => u16::from_be_bytes([raw_bytes[0], raw_bytes[1]]),
-            _ => 0,
+            _ => {
+                return Err(der::ErrorKind::Length {
+                    tag: Tag::BitString,
+                }
+                .into())
+            }
         };
 
         Ok(Self { bits })
@@ -733,6 +742,23 @@ mod tests {
         assert!(ku.has(KeyUsage::KEY_CERT_SIGN));
         assert!(!ku.has(KeyUsage::CRL_SIGN));
         assert!(!ku.has(KeyUsage::DATA_ENCIPHERMENT));
+    }
+
+    #[test]
+    fn test_key_usage_rejects_impossible_bit_string_length() {
+        // Three content bytes, no unused bits, byte 0 bit 5 asserting
+        // keyCertSign. This used to parse as no usages at all.
+        assert!(KeyUsage::from_der(&[0x03, 0x04, 0x00, 0x04, 0x00, 0x00]).is_err());
+
+        // An empty body asserts nothing, which RFC 5280 4.2.1.3 forbids.
+        assert!(KeyUsage::from_der(&[0x03, 0x01, 0x00]).is_err());
+
+        // The one and two byte forms keep parsing.
+        let two = KeyUsage::from_der(&[0x03, 0x03, 0x00, 0x04, 0x00]).unwrap();
+        assert!(two.has(KeyUsage::KEY_CERT_SIGN));
+        let one = KeyUsage::from_der(&[0x03, 0x02, 0x07, 0x80]).unwrap();
+        assert!(one.has(KeyUsage::DIGITAL_SIGNATURE));
+        assert!(!one.has(KeyUsage::KEY_CERT_SIGN));
     }
 
     #[test]
