@@ -2509,6 +2509,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f84a0acf95762131790eb4f458d5b9c8ae90dc521f8c5901906203764b261b0b"
 
 [[package]]
+name = "x509-limbo"
+version = "0.1.0"
+dependencies = [
+ "der",
+ "pem-rfc7468",
+ "serde",
+ "serde_json",
+ "spdm_x509",
+ "spdmlib",
+ "spdmlib_crypto_aws_lc",
+ "spdmlib_crypto_mbedtls",
+]
+
+[[package]]
 name = "x86_64"
 version = "0.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

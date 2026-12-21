@@ -64,6 +64,20 @@ impl CryptoBackend for MbedtlsBackend {
             Error::unsupported_algorithm("mbedtls could not parse the issuer public key")
         })?;
 
+        // Same RSA key sizes as the ring and aws-lc backends accept.
+        let is_rsa = is_rsa_pss(algorithm)
+            || matches!(
+                algorithm,
+                SignatureAlgorithm::RsaPkcs1Sha256
+                    | SignatureAlgorithm::RsaPkcs1Sha384
+                    | SignatureAlgorithm::RsaPkcs1Sha512
+            );
+        if is_rsa && !(2048..=8192).contains(&pk.len()) {
+            return Err(Error::unsupported_algorithm(
+                "RSA keys must have 2048 to 8192 bits",
+            ));
+        }
+
         // RSA-PSS must be verified with PSS padding (mbedtls defaults an RSA key
         // to PKCS#1 v1.5).  The MGF-1 hash matches the message-digest hash for
         // all PSS variants SPDM uses.
@@ -228,4 +242,7 @@ mod tests {
     fn test_mbedtls_backend_creation() {
         let _backend = MbedtlsBackend;
     }
+
+    use spdmlib::crypto::check_leaf_certificate;
+    include!("../../test/crypto_role_eku.inc.rs");
 }
