@@ -874,9 +874,9 @@ bitflags! {
 impl SpdmPqcReqAsymAlgo {
     pub fn prioritize(&mut self, peer: SpdmPqcReqAsymAlgo) {
         let prio_table = [
-            SpdmPqcReqAsymAlgo::ALG_MLDSA_44,
-            SpdmPqcReqAsymAlgo::ALG_MLDSA_65,
             SpdmPqcReqAsymAlgo::ALG_MLDSA_87,
+            SpdmPqcReqAsymAlgo::ALG_MLDSA_65,
+            SpdmPqcReqAsymAlgo::ALG_MLDSA_44,
         ];
 
         *self &= peer;
@@ -2922,6 +2922,25 @@ mod tests {
 
         value = SpdmReqAsymAlgo::empty();
         value.get_sig_size();
+    }
+    #[test]
+    fn test_case0_spdm_pqc_req_asym_algo_prioritize() {
+        // The strongest ML-DSA level that both sides support is selected.
+        let mut value = SpdmPqcReqAsymAlgo::VALID_MASK;
+        value.prioritize(SpdmPqcReqAsymAlgo::VALID_MASK);
+        assert_eq!(value, SpdmPqcReqAsymAlgo::ALG_MLDSA_87);
+
+        value = SpdmPqcReqAsymAlgo::VALID_MASK;
+        value.prioritize(SpdmPqcReqAsymAlgo::ALG_MLDSA_44 | SpdmPqcReqAsymAlgo::ALG_MLDSA_65);
+        assert_eq!(value, SpdmPqcReqAsymAlgo::ALG_MLDSA_65);
+
+        value = SpdmPqcReqAsymAlgo::VALID_MASK;
+        value.prioritize(SpdmPqcReqAsymAlgo::ALG_MLDSA_44);
+        assert_eq!(value, SpdmPqcReqAsymAlgo::ALG_MLDSA_44);
+
+        value = SpdmPqcReqAsymAlgo::ALG_MLDSA_87;
+        value.prioritize(SpdmPqcReqAsymAlgo::ALG_MLDSA_65);
+        assert_eq!(value, SpdmPqcReqAsymAlgo::empty());
     }
     #[test]
     fn test_case0_spdm_unknown_algo() {
