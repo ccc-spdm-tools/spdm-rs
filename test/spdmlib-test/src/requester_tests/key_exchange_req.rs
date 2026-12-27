@@ -276,3 +276,45 @@ fn test_case1_send_receive_spdm_key_exchange() {
     };
     executor::block_on(future);
 }
+
+#[test]
+fn test_case2_init_spdm_key_exchange_event_all_policy_needs_event_cap() {
+    secret::asym_sign::register(SECRET_ASYM_IMPL_INSTANCE.clone());
+    secret::pqc_asym_sign::register(SECRET_PQC_ASYM_IMPL_INSTANCE.clone());
+
+    // DSP0274: the Event all policy of SessionPolicy needs EVENT_CAP, so it is
+    // only asked for from a Responder that advertised it.
+    let key_ex_only = SpdmResponseCapabilityFlags::KEY_EX_CAP;
+    for (rsp_capabilities, event_policy_allowed) in [
+        (key_ex_only, false),
+        (key_ex_only | SpdmResponseCapabilityFlags::EVENT_CAP, true),
+    ] {
+        let (config_info, provision_info) = create_info();
+        let mut requester = RequesterContext::new(
+            Arc::new(Mutex::new(FakeSpdmDeviceIoReceve::new(Arc::new(
+                SharedBuffer::new(),
+            )))),
+            Arc::new(Mutex::new(PciDoeTransportEncap {})),
+            config_info,
+            provision_info,
+        );
+        requester.common.config_info.session_policy =
+            spdmlib::message::KEY_EXCHANGE_REQUESTER_SESSION_POLICY_EVENT_ALL_POLICY_VALUE;
+        requester.common.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion13;
+        requester.common.negotiate_info.rsp_capabilities_sel = rsp_capabilities;
+        requester.common.negotiate_info.base_hash_sel = SpdmBaseHashAlgo::TPM_ALG_SHA_384;
+        requester.common.negotiate_info.dhe_sel = algo::dhe_algo();
+        requester.common.negotiate_info.kem_sel = algo::kem_algo();
+        requester.common.negotiate_info.other_params_support =
+            SpdmAlgoOtherParams::OPAQUE_DATA_FMT1;
+        requester.common.reset_runtime_info();
+
+        let mut request = [0u8; spdmlib::config::MAX_SPDM_MSG_SIZE];
+        let result = requester.init_spdm_key_exchange(
+            0,
+            SpdmMeasurementSummaryHashType::SpdmMeasurementSummaryHashTypeNone,
+            &mut request,
+        );
+        assert_eq!(result.is_ok(), event_policy_allowed);
+    }
+}

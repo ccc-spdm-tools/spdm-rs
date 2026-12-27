@@ -150,15 +150,18 @@ impl ResponderContext {
                 & KEY_EXCHANGE_REQUESTER_SESSION_POLICY_TERMINATION_POLICY_MASK
                 == KEY_EXCHANGE_REQUESTER_SESSION_POLICY_TERMINATION_POLICY_VALUE;
 
+            // The Event all policy needs EVENT_CAP, so a Responder that did not
+            // advertise it cannot honour the policy and rejects the request.
             if (key_exchange_req.session_policy
                 & KEY_EXCHANGE_REQUESTER_SESSION_POLICY_EVENT_ALL_POLICY_MASK
                 == KEY_EXCHANGE_REQUESTER_SESSION_POLICY_EVENT_ALL_POLICY_VALUE)
-                && self
+                && !self
                     .common
                     .negotiate_info
                     .rsp_capabilities_sel
                     .contains(SpdmResponseCapabilityFlags::EVENT_CAP)
             {
+                self.write_spdm_error(SpdmErrorCode::SpdmErrorInvalidRequest, 0, writer);
                 return (
                     Err(SPDM_STATUS_INVALID_MSG_FIELD),
                     Some(writer.used_slice()),
