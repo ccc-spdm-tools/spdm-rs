@@ -139,10 +139,12 @@ impl RequesterContext {
 
         let session_policy = self.common.config_info.session_policy;
 
+        // The Event all policy needs EVENT_CAP, so it is only asked for from a
+        // Responder that advertised it.
         if self.common.negotiate_info.spdm_version_sel >= SpdmVersion::SpdmVersion13
             && session_policy & KEY_EXCHANGE_REQUESTER_SESSION_POLICY_EVENT_ALL_POLICY_MASK
                 == KEY_EXCHANGE_REQUESTER_SESSION_POLICY_EVENT_ALL_POLICY_VALUE
-            && self
+            && !self
                 .common
                 .negotiate_info
                 .rsp_capabilities_sel
