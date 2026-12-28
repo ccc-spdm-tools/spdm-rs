@@ -90,6 +90,24 @@ impl RequesterContext {
                             return Err(SPDM_STATUS_INVALID_MSG_FIELD);
                         }
 
+                        // DSP0274: a GET_MEASUREMENTS that selects a single measurement
+                        // index (Param2 other than 0x0 and 0xFF) is answered with exactly
+                        // that one measurement block. Unchecked, a Responder can return a
+                        // block for an index of its own choosing and the Requester reports
+                        // it as the measurement that was asked for.
+                        let measurement_index = measurement_operation.get_u8();
+                        if measurement_index
+                            != SpdmMeasurementOperation::SpdmMeasurementQueryTotalNumber.get_u8()
+                            && measurement_index
+                                != SpdmMeasurementOperation::SpdmMeasurementRequestAll.get_u8()
+                            && (measurements.measurement_record.number_of_blocks != 1
+                                || measurements.measurement_record.measurement_record_data[0]
+                                    != measurement_index)
+                        {
+                            error!("!!! measurements : the measurement record does not hold the requested measurement index !!!\n");
+                            return Err(SPDM_STATUS_INVALID_MSG_FIELD);
+                        }
+
                         let used = reader.used();
 
                         debug!("!!! measurements : {:02x?}\n", measurements);
