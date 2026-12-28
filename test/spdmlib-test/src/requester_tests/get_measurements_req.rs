@@ -300,7 +300,7 @@ fn test_handle_spdm_measurement_record_response() {
                 v.extend_from_slice(&[0x00; 8]);
                 v.into_boxed_slice()
             },
-            expected_result: Ok(1), // should expect Err?
+            expected_result: Err(SPDM_STATUS_INVALID_MSG_FIELD),
         },
         Tc {
             name: "requested certain index but returned many",
@@ -324,7 +324,7 @@ fn test_handle_spdm_measurement_record_response() {
             name: "requested certain index and success",
             request_slot_id: 0u8,
             attributes: SpdmMeasurementAttributes::RAW_BIT_STREAM_REQUESTED,
-            operation: SpdmMeasurementOperation::Unknown(0xFF),
+            operation: SpdmMeasurementOperation::Unknown(0xFE),
             requester_context: SpdmMeasurementContextStruct::default(),
             receive_buffer: {
                 let mut v = vec![0x13, 0x60, 0x01, 0x00, 0x01, 0x37, 0x00, 0x00];
