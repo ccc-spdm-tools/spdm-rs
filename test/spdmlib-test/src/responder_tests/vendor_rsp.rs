@@ -6,9 +6,10 @@ use crate::common::device_io::{FakeSpdmDeviceIoReceve, SharedBuffer};
 use crate::common::secret_callback::*;
 use crate::common::transport::PciDoeTransportEncap;
 use crate::common::util::create_info;
-use codec::Writer;
+use codec::{Codec, Reader, Writer};
 use spdmlib::common::session::{SpdmSession, SpdmSessionState};
 use spdmlib::common::SpdmCodec;
+use spdmlib::common::SpdmConnectionState;
 use spdmlib::config::MAX_SPDM_MSG_SIZE;
 use spdmlib::error::SpdmResult;
 use spdmlib::message::*;
@@ -103,6 +104,10 @@ fn test_case1_vendor_defined_request_reports_established_session_only() {
         rsp_provision_info,
     );
     responder.common.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion12;
+    responder
+        .common
+        .runtime_info
+        .set_connection_state(SpdmConnectionState::SpdmConnectionNegotiated);
 
     register_vendor_defined_struct(VendorDefinedStruct {
         vendor_defined_request_handler: vendor_defined_func,
@@ -164,4 +169,94 @@ fn test_case1_vendor_defined_request_reports_established_session_only() {
         handle(&mut responder, Some(session_id), request),
         Some(Some(session_id))
     );
+}
+
+#[test]
+fn test_case2_vendor_defined_request_requires_negotiated_connection() {
+    let (rsp_config_info, rsp_provision_info) = create_info();
+
+    let shared_buffer = SharedBuffer::new();
+    let device_io_responder = Arc::new(Mutex::new(FakeSpdmDeviceIoReceve::new(Arc::new(
+        shared_buffer,
+    ))));
+    let pcidoe_transport_encap = Arc::new(Mutex::new(PciDoeTransportEncap {}));
+
+    let mut responder = ResponderContext::new(
+        device_io_responder,
+        pcidoe_transport_encap,
+        rsp_config_info,
+        rsp_provision_info,
+    );
+    responder.common.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion12;
+
+    register_vendor_defined_struct(VendorDefinedStruct {
+        vendor_defined_request_handler: vendor_defined_func,
+        vdm_handle: 0,
+    });
+
+    let mut request_buffer = [0u8; MAX_SPDM_MSG_SIZE];
+    let mut writer = Writer::init(&mut request_buffer);
+    let request = SpdmMessage {
+        header: SpdmMessageHeader {
+            version: SpdmVersion::SpdmVersion12,
+            request_response_code: SpdmRequestResponseCode::SpdmRequestVendorDefinedRequest,
+        },
+        payload: SpdmMessagePayload::SpdmVendorDefinedRequest(SpdmVendorDefinedRequestPayload {
+            standard_id: RegistryOrStandardsBodyID::PCISIG,
+            vendor_id: VendorIDStruct::default(),
+            req_payload: VendorDefinedReqPayloadStruct {
+                req_length: 2,
+                vendor_defined_req_payload: [0; MAX_SPDM_VENDOR_DEFINED_PAYLOAD_SIZE],
+            },
+        }),
+    };
+    let used = request
+        .spdm_encode(&mut responder.common, &mut writer)
+        .unwrap();
+    let request = &request_buffer[..used];
+
+    // Before NEGOTIATE_ALGORITHMS the vendor handler must not be reached.
+    for state in [
+        SpdmConnectionState::SpdmConnectionNotStarted,
+        SpdmConnectionState::SpdmConnectionAfterVersion,
+        SpdmConnectionState::SpdmConnectionAfterCapabilities,
+    ] {
+        responder.common.runtime_info.set_connection_state(state);
+        *LAST_SESSION_ID.lock() = None;
+
+        let mut response_buffer = [0u8; MAX_SPDM_MSG_SIZE];
+        let mut writer = Writer::init(&mut response_buffer);
+        let (status, response) =
+            responder.handle_spdm_vendor_defined_request(None, request, &mut writer);
+
+        assert!(status.is_err());
+        assert_eq!(*LAST_SESSION_ID.lock(), None);
+
+        let mut reader = Reader::init(response.unwrap());
+        let header = SpdmMessageHeader::read(&mut reader).unwrap();
+        assert_eq!(
+            header.request_response_code,
+            SpdmRequestResponseCode::SpdmResponseError
+        );
+        let error_rsp =
+            SpdmErrorResponsePayload::spdm_read(&mut responder.common, &mut reader).unwrap();
+        assert_eq!(
+            error_rsp.error_code,
+            SpdmErrorCode::SpdmErrorUnexpectedRequest
+        );
+    }
+
+    // Once negotiated the same request is answered.
+    responder
+        .common
+        .runtime_info
+        .set_connection_state(SpdmConnectionState::SpdmConnectionNegotiated);
+    *LAST_SESSION_ID.lock() = None;
+
+    let mut response_buffer = [0u8; MAX_SPDM_MSG_SIZE];
+    let mut writer = Writer::init(&mut response_buffer);
+    let (status, _) = responder.handle_spdm_vendor_defined_request(None, request, &mut writer);
+
+    assert!(status.is_ok());
+    assert_eq!(*LAST_SESSION_ID.lock(), Some(None));
 }

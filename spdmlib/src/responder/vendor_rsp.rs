@@ -4,9 +4,11 @@
 
 use crate::common::session::SpdmSessionState;
 use crate::common::SpdmCodec;
+use crate::common::SpdmConnectionState;
 use crate::error::SpdmResult;
 use crate::error::SPDM_STATUS_INVALID_MSG_FIELD;
 use crate::error::SPDM_STATUS_INVALID_STATE_LOCAL;
+use crate::error::SPDM_STATUS_INVALID_STATE_PEER;
 use crate::message::*;
 use crate::responder::*;
 
@@ -17,6 +19,18 @@ impl ResponderContext {
         bytes: &[u8],
         writer: &'a mut Writer,
     ) -> (SpdmResult, Option<&'a [u8]>) {
+        // VENDOR_DEFINED_REQUEST is served after NEGOTIATE_ALGORITHMS, like every other
+        // request that is not part of the version and capability exchange.
+        if self.common.runtime_info.get_connection_state().get_u8()
+            < SpdmConnectionState::SpdmConnectionNegotiated.get_u8()
+        {
+            self.write_spdm_error(SpdmErrorCode::SpdmErrorUnexpectedRequest, 0, writer);
+            return (
+                Err(SPDM_STATUS_INVALID_STATE_PEER),
+                Some(writer.used_slice()),
+            );
+        }
+
         if VENDOR_DEFNIED_EX.try_get().is_ok() {
             self.respond_to_vendor_defined_request_ex(
                 session_id,
