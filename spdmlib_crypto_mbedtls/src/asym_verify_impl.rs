@@ -2,7 +2,11 @@
 //
 // SPDX-License-Identifier: Apache-2.0 or MIT
 
-use mbedtls::{hash, pk::Pk, x509::Certificate};
+use mbedtls::{
+    hash,
+    pk::{Options, Pk, RsaPadding},
+    x509::Certificate,
+};
 use spdmlib::crypto::SpdmAsymVerify;
 use spdmlib::error::{SpdmResult, SPDM_STATUS_INVALID_PARAMETER, SPDM_STATUS_VERIF_FAIL};
 use spdmlib::protocol::{SpdmBaseAsymAlgo, SpdmBaseHashAlgo, SpdmDer, SpdmSignatureStruct};
@@ -56,8 +60,29 @@ fn verify_with_pub_key(
     let data_hash = (super::hash_impl::DEFAULT.hash_all_cb)(base_hash_algo, data).unwrap();
 
     let mut pk = Pk::from_public_key(raw_pub_key).map_err(|_| SPDM_STATUS_VERIF_FAIL)?;
+
+    // mbedtls leaves an RSA key on PKCS#1 v1.5 padding, so an RSASSA-PSS
+    // signature has to switch the key to PSS before it is verified. The MGF-1
+    // hash matches the message-digest hash for every PSS variant SPDM
+    // negotiates.
+    if is_rsa_pss(base_asym_algo) {
+        pk.set_options(Options::Rsa {
+            padding: RsaPadding::Pkcs1V21 { mgf: hash_algo },
+        });
+    }
+
     pk.verify(hash_algo, data_hash.as_ref(), signature)
         .map_err(|_| SPDM_STATUS_VERIF_FAIL)
+}
+
+/// Whether the negotiated base asymmetric algorithm is an RSA-PSS variant.
+fn is_rsa_pss(base_asym_algo: SpdmBaseAsymAlgo) -> bool {
+    matches!(
+        base_asym_algo,
+        SpdmBaseAsymAlgo::TPM_ALG_RSAPSS_2048
+            | SpdmBaseAsymAlgo::TPM_ALG_RSAPSS_3072
+            | SpdmBaseAsymAlgo::TPM_ALG_RSAPSS_4096
+    )
 }
 
 fn verify_with_cert_chain(
