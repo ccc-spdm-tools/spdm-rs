@@ -1,0 +1,22 @@
+[package]
+name = "x509-limbo"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0 or MIT"
+publish = false
+
+[dependencies]
+spdmlib = { path = "../../spdmlib", default-features = false, features = ["std"] }
+spdm_x509 = { path = "../../spdmlib/src/crypto/spdm_x509", features = ["std"] }
+spdmlib_crypto_aws_lc = { path = "../../spdmlib_crypto_aws_lc", optional = true }
+spdmlib_crypto_mbedtls = { path = "../../spdmlib_crypto_mbedtls", optional = true }
+der = { version = "0.7", features = ["alloc"] }
+pem-rfc7468 = { version = "0.7", features = ["alloc"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[features]
+default = ["ring"]
+ring = ["spdmlib/spdm-ring"]
+aws-lc = ["dep:spdmlib_crypto_aws_lc"]
+mbedtls = ["dep:spdmlib_crypto_mbedtls"]

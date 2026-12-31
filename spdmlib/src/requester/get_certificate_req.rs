@@ -266,4 +266,9 @@ impl RequesterContext {
     pub fn verify_spdm_certificate_chain(&mut self) -> SpdmResult {
         self.common.verify_peer_certificate_chain(0, false)
     }
+
+    /// Verify the chain in `peer_cert_chain_temp` as the chain of `slot_id`.
+    pub fn verify_spdm_certificate_chain_for_slot(&mut self, slot_id: u8) -> SpdmResult {
+        self.common.verify_peer_certificate_chain(slot_id, false)
+    }
 }

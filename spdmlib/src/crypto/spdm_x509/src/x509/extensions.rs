@@ -55,6 +55,9 @@ pub const AUTHORITY_KEY_IDENTIFIER: ObjectIdentifier = ObjectIdentifier::new_unw
 /// Subject Key Identifier - 2.5.29.14
 pub const SUBJECT_KEY_IDENTIFIER: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.14");
 
+/// Policy Constraints - 2.5.29.36
+pub const POLICY_CONSTRAINTS: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.36");
+
 // ============================================================================
 // TCG (Trusted Computing Group) Extension OIDs
 // ============================================================================
