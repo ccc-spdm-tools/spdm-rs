@@ -32,8 +32,9 @@ pub struct PciTdispDeviceInterfaceReport {
     pub pci_tdisp_device_interface_report_cb: fn(
         // IN
         vdm_handle: usize,
-        // OUT
+        // IN, OUT: the interface addressed by the request
         interface_id: &mut InterfaceId,
+        // OUT
         tdi_report: &mut [u8; MAX_DEVICE_REPORT_BUFFER],
         tdi_report_size: &mut usize,
         tdisp_error_code: &mut Option<TdispErrorCode>,
@@ -58,8 +59,9 @@ static UNIMPLETEMTED: PciTdispDeviceInterfaceReport = PciTdispDeviceInterfaceRep
 pub(crate) fn pci_tdisp_device_interface_report(
     // IN
     vdm_handle: usize,
-    // OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     tdi_report: &mut [u8; MAX_DEVICE_REPORT_BUFFER],
     tdi_report_size: &mut usize,
     tdisp_error_code: &mut Option<TdispErrorCode>,
@@ -87,7 +89,7 @@ pub(crate) fn pci_tdisp_rsp_interface_report(
     )
     .ok_or(SPDM_STATUS_INVALID_MSG_FIELD)?;
 
-    let mut interface_id = InterfaceId::default();
+    let mut interface_id = req_get_device_interface_report.message_header.interface_id;
     let mut tdi_report = [0u8; MAX_DEVICE_REPORT_BUFFER];
     let mut tdi_report_size = 0usize;
     let mut tdisp_error_code_code = None;
@@ -109,6 +111,7 @@ pub(crate) fn pci_tdisp_rsp_interface_report(
     if let Some(tdisp_error_code_code) = tdisp_error_code_code {
         let len = write_error(
             vdm_handle,
+            req_get_device_interface_report.message_header.interface_id,
             tdisp_error_code_code,
             0,
             &[],

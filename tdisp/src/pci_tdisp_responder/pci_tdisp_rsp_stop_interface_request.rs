@@ -30,8 +30,9 @@ pub struct PciTdispDeviceStopInterface {
     pub pci_tdisp_device_stop_interface_cb: fn(
         // IN
         vdm_handle: usize,
-        // OUT
+        // IN, OUT: the interface addressed by the request
         interface_id: &mut InterfaceId,
+        // OUT
         tdisp_error_code: &mut Option<TdispErrorCode>,
     ) -> SpdmResult,
 }
@@ -54,8 +55,9 @@ static UNIMPLETEMTED: PciTdispDeviceStopInterface = PciTdispDeviceStopInterface 
 pub(crate) fn pci_tdisp_device_stop_interface(
     // IN
     vdm_handle: usize,
-    // OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     tdisp_error_code: &mut Option<TdispErrorCode>,
 ) -> SpdmResult {
     (PCI_TDISP_DEVICE_STOP_INTERFACE_INSTANCE
@@ -69,13 +71,13 @@ pub(crate) fn pci_tdisp_rsp_stop_interface(
     vdm_handle: usize,
     vendor_defined_req_payload_struct: &VendorDefinedReqPayloadStruct,
 ) -> SpdmResult<VendorDefinedRspPayloadStruct> {
-    let _ = ReqStopInterfaceRequest::read_bytes(
+    let req_stop_interface_request = ReqStopInterfaceRequest::read_bytes(
         &vendor_defined_req_payload_struct.vendor_defined_req_payload
             [..vendor_defined_req_payload_struct.req_length as usize],
     )
     .ok_or(SPDM_STATUS_INVALID_MSG_FIELD)?;
 
-    let mut interface_id = InterfaceId::default();
+    let mut interface_id = req_stop_interface_request.message_header.interface_id;
     let mut tdisp_error_code = None;
 
     pci_tdisp_device_stop_interface(vdm_handle, &mut interface_id, &mut tdisp_error_code)?;
@@ -88,6 +90,7 @@ pub(crate) fn pci_tdisp_rsp_stop_interface(
     if let Some(tdisp_error_code) = tdisp_error_code {
         let len = write_error(
             vdm_handle,
+            req_stop_interface_request.message_header.interface_id,
             tdisp_error_code,
             0,
             &[],

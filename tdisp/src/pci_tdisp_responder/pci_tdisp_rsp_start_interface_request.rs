@@ -31,8 +31,9 @@ pub struct PciTdispDeviceStartInterface {
         //IN
         vdm_handle: usize,
         start_interface_nonce: &[u8; START_INTERFACE_NONCE_LEN],
-        //OUT
+        // IN, OUT: the interface addressed by the request
         interface_id: &mut InterfaceId,
+        // OUT
         tdisp_error_code: &mut Option<TdispErrorCode>,
     ) -> SpdmResult,
 }
@@ -58,8 +59,9 @@ pub(crate) fn pci_tdisp_device_start_interface(
     //IN
     vdm_handle: usize,
     start_interface_nonce: &[u8; START_INTERFACE_NONCE_LEN],
-    //OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     tdisp_error_code: &mut Option<TdispErrorCode>,
 ) -> SpdmResult {
     (PCI_TDISP_DEVICE_START_INTERFACE_INSTANCE
@@ -84,7 +86,7 @@ pub(crate) fn pci_tdisp_rsp_start_interface(
     )
     .ok_or(SPDM_STATUS_INVALID_MSG_FIELD)?;
 
-    let mut interface_id = InterfaceId::default();
+    let mut interface_id = req_start_interface_request.message_header.interface_id;
     let mut tdisp_error_code = None;
 
     pci_tdisp_device_start_interface(
@@ -102,6 +104,7 @@ pub(crate) fn pci_tdisp_rsp_start_interface(
     if let Some(tdisp_error_code) = tdisp_error_code {
         let len = write_error(
             vdm_handle,
+            req_start_interface_request.message_header.interface_id,
             tdisp_error_code,
             0,
             &[],

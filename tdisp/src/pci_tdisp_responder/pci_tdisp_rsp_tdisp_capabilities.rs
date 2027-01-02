@@ -32,8 +32,9 @@ pub struct PciTdispDeviceCapabilities {
         // IN
         vdm_handle: usize,
         tsm_caps: u32,
-        // OUT
+        // IN, OUT: the interface addressed by the request
         interface_id: &mut InterfaceId,
+        // OUT
         dsm_caps: &mut u32,
         req_msgs_supported: &mut [u8; 16],
         lock_interface_flags_supported: &mut LockInterfaceFlag,
@@ -71,8 +72,9 @@ pub(crate) fn pci_tdisp_device_capabilities(
     // IN
     vdm_handle: usize,
     tsm_caps: u32,
-    // OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     dsm_caps: &mut u32,
     req_msgs_supported: &mut [u8; 16],
     lock_interface_flags_supported: &mut LockInterfaceFlag,
@@ -111,7 +113,7 @@ pub(crate) fn pci_tdisp_rsp_capabilities(
     )
     .ok_or(SPDM_STATUS_INVALID_MSG_FIELD)?;
 
-    let mut interface_id = InterfaceId::default();
+    let mut interface_id = req_get_tdisp_capabilities.message_header.interface_id;
     let mut dsm_caps = 0u32;
     let mut req_msgs_supported = [0u8; 16];
     let mut lock_interface_flags_supported = LockInterfaceFlag::empty();
@@ -141,6 +143,7 @@ pub(crate) fn pci_tdisp_rsp_capabilities(
     if let Some(tdisp_error_code) = tdisp_error_code {
         let len = write_error(
             vdm_handle,
+            req_get_tdisp_capabilities.message_header.interface_id,
             tdisp_error_code,
             0,
             &[],
