@@ -20,6 +20,7 @@ use crate::error::SPDM_STATUS_INVALID_PARAMETER;
 use crate::error::SPDM_STATUS_INVALID_STATE_LOCAL;
 use crate::error::SPDM_STATUS_INVALID_STATE_PEER;
 use crate::error::SPDM_STATUS_NOT_READY_PEER;
+use crate::error::SPDM_STATUS_UNSUPPORTED_CAP;
 use crate::message::*;
 use crate::protocol::*;
 use crate::responder::*;
@@ -57,6 +58,17 @@ impl ResponderContext {
                 Err(SPDM_STATUS_INVALID_STATE_PEER),
                 Some(writer.used_slice()),
             );
+        }
+        if !self.common.negotiate_info.rsp_capabilities_sel.intersects(
+            SpdmResponseCapabilityFlags::MEAS_CAP_NO_SIG
+                | SpdmResponseCapabilityFlags::MEAS_CAP_SIG,
+        ) {
+            self.write_spdm_error(
+                SpdmErrorCode::SpdmErrorUnsupportedRequest,
+                SpdmRequestResponseCode::SpdmRequestGetMeasurements.get_u8(),
+                writer,
+            );
+            return (Err(SPDM_STATUS_UNSUPPORTED_CAP), Some(writer.used_slice()));
         }
         let mut reader = Reader::init(bytes);
         let message_header = SpdmMessageHeader::read(&mut reader);
@@ -104,6 +116,19 @@ impl ResponderContext {
             .contains(SpdmMeasurementAttributes::SIGNATURE_REQUESTED)
         {
             self.common.runtime_info.need_measurement_signature = true;
+
+            if !self
+                .common
+                .negotiate_info
+                .rsp_capabilities_sel
+                .contains(SpdmResponseCapabilityFlags::MEAS_CAP_SIG)
+            {
+                self.write_spdm_error(SpdmErrorCode::SpdmErrorInvalidRequest, 0, writer);
+                return (
+                    Err(SPDM_STATUS_INVALID_MSG_FIELD),
+                    Some(writer.used_slice()),
+                );
+            }
 
             let is_pub_key_id = slot_id == SPDM_PUB_KEY_SLOT_ID_MEASUREMENT as usize;
             if !is_pub_key_id {

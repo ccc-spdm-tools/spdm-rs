@@ -46,7 +46,7 @@ fn test_case0_send_receive_spdm_measurement() {
 
         responder.common.negotiate_info.rsp_ct_exponent_sel = 0;
         responder.common.negotiate_info.rsp_capabilities_sel =
-            SpdmResponseCapabilityFlags::CERT_CAP;
+            SpdmResponseCapabilityFlags::CERT_CAP | SpdmResponseCapabilityFlags::MEAS_CAP_SIG;
 
         #[cfg(feature = "chunk-cap")]
         {
@@ -515,7 +515,7 @@ fn test_case1_send_receive_spdm_measurement() {
 
         responder.common.negotiate_info.rsp_ct_exponent_sel = 0;
         responder.common.negotiate_info.rsp_capabilities_sel =
-            SpdmResponseCapabilityFlags::CERT_CAP;
+            SpdmResponseCapabilityFlags::CERT_CAP | SpdmResponseCapabilityFlags::MEAS_CAP_SIG;
 
         #[cfg(feature = "chunk-cap")]
         {
@@ -750,7 +750,7 @@ fn test_case3_send_receive_spdm_measurement() {
 
         responder.common.negotiate_info.rsp_ct_exponent_sel = 0;
         responder.common.negotiate_info.rsp_capabilities_sel =
-            SpdmResponseCapabilityFlags::CERT_CAP;
+            SpdmResponseCapabilityFlags::CERT_CAP | SpdmResponseCapabilityFlags::MEAS_CAP_SIG;
 
         #[cfg(feature = "chunk-cap")]
         {

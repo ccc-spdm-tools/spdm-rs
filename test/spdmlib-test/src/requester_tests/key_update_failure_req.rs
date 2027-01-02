@@ -148,6 +148,9 @@ fn new_requester_with_error(
         rsp_provision_info,
     );
     responder.common.negotiate_info.base_hash_sel = SpdmBaseHashAlgo::TPM_ALG_SHA_384;
+    responder.common.negotiate_info.req_capabilities_sel |= SpdmRequestCapabilityFlags::KEY_UPD_CAP;
+    responder.common.negotiate_info.rsp_capabilities_sel |=
+        SpdmResponseCapabilityFlags::KEY_UPD_CAP;
     responder.common.session = gen_array_clone(SpdmSession::new(), 4);
     setup_session(&mut responder.common.session[0], true);
 

@@ -48,6 +48,8 @@ mod key_update_rsp;
 
 mod measurement_rsp;
 
+mod missing_capability_rsp;
+
 mod psk_exchange_rsp;
 
 mod psk_finish_rsp;

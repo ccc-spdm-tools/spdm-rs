@@ -38,6 +38,7 @@ async fn fuzz_handle_spdm_certificate(data: Arc<Vec<u8>>) {
 
         context.common.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion12;
         context.common.negotiate_info.base_hash_sel = SpdmBaseHashAlgo::TPM_ALG_SHA_384;
+        context.common.negotiate_info.rsp_capabilities_sel |= SpdmResponseCapabilityFlags::CERT_CAP;
         context.common.provision_info.my_cert_chain = [
             Some(get_rsp_cert_chain_buff()),
             None,
@@ -80,6 +81,7 @@ async fn fuzz_handle_spdm_certificate(data: Arc<Vec<u8>>) {
 
         context.common.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion12;
         context.common.negotiate_info.base_hash_sel = SpdmBaseHashAlgo::TPM_ALG_SHA_384;
+        context.common.negotiate_info.rsp_capabilities_sel |= SpdmResponseCapabilityFlags::CERT_CAP;
         context.common.provision_info.my_cert_chain = [
             Some(get_rsp_cert_chain_buff()),
             None,

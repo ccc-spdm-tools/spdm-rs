@@ -47,6 +47,8 @@ fn test_case0_handle_spdm_measurement() {
 
         context.common.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion10;
         context.common.negotiate_info.base_hash_sel = SpdmBaseHashAlgo::TPM_ALG_SHA_384;
+        context.common.negotiate_info.rsp_capabilities_sel |=
+            SpdmResponseCapabilityFlags::MEAS_CAP_SIG;
         context.common.negotiate_info.base_asym_sel = algo::base_asym_algo();
         context.common.negotiate_info.pqc_asym_sel = algo::pqc_asym_algo();
         context.common.negotiate_info.measurement_hash_sel =
@@ -158,6 +160,8 @@ fn test_case1_handle_spdm_measurement() {
 
         context.common.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion10;
         context.common.negotiate_info.base_hash_sel = SpdmBaseHashAlgo::TPM_ALG_SHA_384;
+        context.common.negotiate_info.rsp_capabilities_sel |=
+            SpdmResponseCapabilityFlags::MEAS_CAP_SIG;
         context.common.negotiate_info.base_asym_sel = algo::base_asym_algo();
         context.common.negotiate_info.pqc_asym_sel = algo::pqc_asym_algo();
         context.common.negotiate_info.measurement_hash_sel =

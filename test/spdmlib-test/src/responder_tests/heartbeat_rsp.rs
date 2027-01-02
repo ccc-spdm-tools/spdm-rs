@@ -38,6 +38,9 @@ fn test_case0_handle_spdm_heartbeat() {
         let rsp_session_id = 0xffu16;
         let session_id = (0xffu32 << 16) + rsp_session_id as u32;
         context.common.negotiate_info.base_hash_sel = SpdmBaseHashAlgo::TPM_ALG_SHA_384;
+        context.common.negotiate_info.req_capabilities_sel |= SpdmRequestCapabilityFlags::HBEAT_CAP;
+        context.common.negotiate_info.rsp_capabilities_sel |=
+            SpdmResponseCapabilityFlags::HBEAT_CAP;
         context.common.session = gen_array_clone(SpdmSession::new(), 4);
         context.common.session[0].setup(session_id).unwrap();
         context.common.session[0].set_crypto_param(

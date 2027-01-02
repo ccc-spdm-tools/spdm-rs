@@ -40,6 +40,10 @@ fn test_case0_send_receive_spdm_heartbeat() {
         let rsp_session_id = 0x11u16;
         let session_id = (0x11u32 << 16) + rsp_session_id as u32;
         responder.common.negotiate_info.base_hash_sel = SpdmBaseHashAlgo::TPM_ALG_SHA_384;
+        responder.common.negotiate_info.req_capabilities_sel |=
+            SpdmRequestCapabilityFlags::HBEAT_CAP;
+        responder.common.negotiate_info.rsp_capabilities_sel |=
+            SpdmResponseCapabilityFlags::HBEAT_CAP;
         responder.common.session = gen_array_clone(SpdmSession::new(), 4);
         responder.common.session[0].setup(session_id).unwrap();
         responder.common.session[0].set_crypto_param(
