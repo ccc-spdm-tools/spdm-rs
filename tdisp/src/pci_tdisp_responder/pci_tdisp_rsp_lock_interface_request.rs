@@ -36,8 +36,9 @@ pub struct PciTdispDeviceLockInterface {
         default_stream_id: u8,
         mmio_reporting_offset: u64,
         bind_p2p_address_mask: u64,
-        // OUT
+        // IN, OUT: the interface addressed by the request
         interface_id: &mut InterfaceId,
+        // OUT
         start_interface_nonce: &mut [u8; START_INTERFACE_NONCE_LEN],
         tdisp_error_code: &mut Option<TdispErrorCode>,
     ) -> SpdmResult,
@@ -72,8 +73,9 @@ pub(crate) fn pci_tdisp_device_lock_interface(
     default_stream_id: u8,
     mmio_reporting_offset: u64,
     bind_p2p_address_mask: u64,
-    // OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     start_interface_nonce: &mut [u8; START_INTERFACE_NONCE_LEN],
     tdisp_error_code: &mut Option<TdispErrorCode>,
 ) -> SpdmResult {
@@ -108,7 +110,7 @@ pub(crate) fn pci_tdisp_rsp_lock_interface(
         vendor_defined_rsp_payload: [0u8; MAX_SPDM_VENDOR_DEFINED_PAYLOAD_SIZE],
     };
 
-    let mut interface_id = InterfaceId::default();
+    let mut interface_id = req_lock_interface_request.message_header.interface_id;
     let mut start_interface_nonce = [0u8; START_INTERFACE_NONCE_LEN];
     let mut tdisp_error_code = None;
 
@@ -126,6 +128,7 @@ pub(crate) fn pci_tdisp_rsp_lock_interface(
     if let Some(tdisp_error_code) = tdisp_error_code {
         let len = write_error(
             vdm_handle,
+            req_lock_interface_request.message_header.interface_id,
             tdisp_error_code,
             0,
             &[],

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0 or MIT
 
+use codec::Codec;
 use core::convert::TryFrom;
 use spdmlib::{
     error::{SpdmResult, SPDM_STATUS_INVALID_MSG_FIELD, SPDM_STATUS_INVALID_STATE_PEER},
@@ -11,7 +12,9 @@ use spdmlib::{
     },
 };
 
-use crate::pci_tdisp::{vendor_id, TdispErrorCode, TdispRequestResponseCode, TDISP_PROTOCOL_ID};
+use crate::pci_tdisp::{
+    vendor_id, TdispErrorCode, TdispMessageHeader, TdispRequestResponseCode, TDISP_PROTOCOL_ID,
+};
 
 use super::{
     pci_tdisp_rsp_bind_p2p_stream_request::pci_tdisp_rsp_bind_p2p_stream,
@@ -27,6 +30,10 @@ use super::{
     pci_tdisp_rsp_vdm_response::pci_tdisp_rsp_vdm_response,
 };
 
+/// Handles a TDISP request with the registered device callbacks.
+///
+/// The callbacks get the INTERFACE_ID of the request. Only the device knows which interfaces it
+/// hosts, so it must refuse a request for any other one with `TdispErrorCode::INVALID_INTERFACE`.
 pub fn pci_tdisp_rsp_dispatcher(
     vdm_handle: usize,
     session_id: Option<u32>,
@@ -80,6 +87,13 @@ pub fn pci_tdisp_rsp_dispatcher(
                 pci_tdisp_rsp_unbind_p2p_stream(vdm_handle, vendor_defined_req_payload_struct)
             }
             _ => {
+                let interface_id = TdispMessageHeader::read_bytes(
+                    &vendor_defined_req_payload_struct.vendor_defined_req_payload
+                        [..vendor_defined_req_payload_struct.req_length as usize],
+                )
+                .map(|message_header| message_header.interface_id)
+                .unwrap_or_default();
+
                 let mut vendor_defined_rsp_payload_struct = VendorDefinedRspPayloadStruct {
                     rsp_length: 0,
                     vendor_defined_rsp_payload: [0u8; MAX_SPDM_VENDOR_DEFINED_PAYLOAD_SIZE],
@@ -87,6 +101,7 @@ pub fn pci_tdisp_rsp_dispatcher(
 
                 let len = write_error(
                     vdm_handle,
+                    interface_id,
                     TdispErrorCode::UNSUPPORTED_REQUEST,
                     0,
                     &[],

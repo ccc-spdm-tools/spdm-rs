@@ -27,8 +27,9 @@ pub struct PciTdispDeviceVersion {
     pub pci_tdisp_device_version_cb: fn(
         // IN
         vdm_handle: usize,
-        // OUT
+        // IN, OUT: the interface addressed by the request
         interface_id: &mut InterfaceId,
+        // OUT
         version_num_count: &mut u8,
         version_num_entry: &mut [TdispVersion; MAX_TDISP_VERSION_COUNT],
     ) -> SpdmResult,
@@ -54,8 +55,9 @@ static UNIMPLETEMTED: PciTdispDeviceVersion = PciTdispDeviceVersion {
 pub(crate) fn pci_tdisp_device_version(
     // IN
     vdm_handle: usize,
-    // OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     version_num_count: &mut u8,
     version_num_entry: &mut [TdispVersion; MAX_TDISP_VERSION_COUNT],
 ) -> SpdmResult {
@@ -77,13 +79,13 @@ pub(crate) fn pci_tdisp_rsp_version(
     vdm_handle: usize,
     vendor_defined_req_payload_struct: &VendorDefinedReqPayloadStruct,
 ) -> SpdmResult<VendorDefinedRspPayloadStruct> {
-    let _ = ReqGetTdispVersion::read_bytes(
+    let req_get_tdisp_version = ReqGetTdispVersion::read_bytes(
         &vendor_defined_req_payload_struct.vendor_defined_req_payload
             [..vendor_defined_req_payload_struct.req_length as usize],
     )
     .ok_or(SPDM_STATUS_INVALID_MSG_FIELD)?;
 
-    let mut interface_id = InterfaceId::default();
+    let mut interface_id = req_get_tdisp_version.interface_id;
     let mut version_num_count = 0u8;
     let mut version_num_entry = [TdispVersion::default(); MAX_TDISP_VERSION_COUNT];
 

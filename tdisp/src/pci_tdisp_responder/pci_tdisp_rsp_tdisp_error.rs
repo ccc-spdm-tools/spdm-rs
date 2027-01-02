@@ -22,7 +22,7 @@ pub struct PciTdispDeviceError {
     pub pci_tdisp_device_error_cb: fn(
         // IN
         vdm_handle: usize,
-        // OUT
+        // IN, OUT: the interface addressed by the request
         interface_id: &mut InterfaceId,
     ) -> SpdmResult,
 }
@@ -44,7 +44,7 @@ static UNIMPLETEMTED: PciTdispDeviceError = PciTdispDeviceError {
 pub(crate) fn pci_tdisp_device_error(
     // IN
     vdm_handle: usize,
-    // OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
 ) -> SpdmResult {
     (PCI_TDISP_DEVICE_ERROR_INSTANCE
@@ -61,14 +61,13 @@ pub(crate) fn pci_tdisp_device_error(
 
 pub(crate) fn write_error(
     vdm_handle: usize,
+    mut interface_id: InterfaceId,
     error_code: TdispErrorCode,
     error_data: u32,
     ext_error_data: &[u8],
     vendor_defined_rsp_payload: &mut [u8; MAX_SPDM_VENDOR_DEFINED_PAYLOAD_SIZE],
 ) -> SpdmResult<usize> {
     let mut writer = Writer::init(vendor_defined_rsp_payload);
-
-    let mut interface_id = InterfaceId::default();
 
     pci_tdisp_device_error(vdm_handle, &mut interface_id)?;
 

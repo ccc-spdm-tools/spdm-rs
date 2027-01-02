@@ -4,7 +4,7 @@
 
 use codec::{Codec, Writer};
 use spdmlib::{
-    error::SpdmResult,
+    error::{SpdmResult, SPDM_STATUS_INVALID_MSG_FIELD},
     message::{
         VendorDefinedReqPayloadStruct, VendorDefinedRspPayloadStruct,
         MAX_SPDM_VENDOR_DEFINED_PAYLOAD_SIZE,
@@ -56,8 +56,9 @@ fn pci_tdisp_device_capabilities(
     // IN
     vdm_handle: usize,
     _tsm_caps: u32,
-    // OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     dsm_caps: &mut u32,
     req_msgs_supported: &mut [u8; 16],
     lock_interface_flags_supported: &mut LockInterfaceFlag,
@@ -70,7 +71,11 @@ fn pci_tdisp_device_capabilities(
 
     let device_context = unsafe { &*device_context as &DeviceContext };
 
-    *interface_id = device_context.interface_id;
+    if *interface_id != device_context.interface_id {
+        *tdisp_error_code = Some(TdispErrorCode::INVALID_INTERFACE);
+        return Ok(());
+    }
+
     *dsm_caps = device_context.dsm_caps;
     req_msgs_supported[0] = 0x7f;
     *lock_interface_flags_supported = device_context.flags;
@@ -85,16 +90,16 @@ fn pci_tdisp_device_capabilities(
 fn pci_tdisp_device_error(
     // IN
     vdm_handle: usize,
-    // OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
 ) -> SpdmResult {
     let device_context = vdm_handle as *mut DeviceContext;
 
     let device_context = unsafe { &mut *device_context as &mut DeviceContext };
 
-    *interface_id = device_context.interface_id;
-
-    device_context.tdi_state = TdiState::ERROR;
+    if *interface_id == device_context.interface_id {
+        device_context.tdi_state = TdiState::ERROR;
+    }
 
     Ok(())
 }
@@ -102,8 +107,9 @@ fn pci_tdisp_device_error(
 fn pci_tdisp_device_interface_report(
     // IN
     vdm_handle: usize,
-    // OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     tdi_report: &mut [u8; MAX_DEVICE_REPORT_BUFFER],
     tdi_report_size: &mut usize,
     tdisp_error_code: &mut Option<TdispErrorCode>,
@@ -112,6 +118,11 @@ fn pci_tdisp_device_interface_report(
 
     let device_context = unsafe { &mut *device_context as &mut DeviceContext };
 
+    if *interface_id != device_context.interface_id {
+        *tdisp_error_code = Some(TdispErrorCode::INVALID_INTERFACE);
+        return Ok(());
+    }
+
     if device_context.tdi_state != TdiState::CONFIG_LOCKED
         && device_context.tdi_state != TdiState::RUN
     {
@@ -119,7 +130,6 @@ fn pci_tdisp_device_interface_report(
     } else {
         const DEVICE_SPECIFIC_INFO: &[u8; 9] = b"tdisp emu";
 
-        *interface_id = device_context.interface_id;
         let mut device_specific_info = [0; MAX_DEVICE_SPECIFIC_INFO_LEN];
         device_specific_info[0..DEVICE_SPECIFIC_INFO.len()].copy_from_slice(DEVICE_SPECIFIC_INFO);
         let report = TdiReportStructure {
@@ -153,8 +163,9 @@ fn pci_tdisp_device_interface_report(
 fn pci_tdisp_device_interface_state(
     // IN
     vdm_handle: usize,
-    // OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     tdi_state: &mut TdiState,
     tdisp_error_code: &mut Option<TdispErrorCode>,
 ) -> SpdmResult {
@@ -162,7 +173,11 @@ fn pci_tdisp_device_interface_state(
 
     let device_context = unsafe { &mut *device_context as &mut DeviceContext };
 
-    *interface_id = device_context.interface_id;
+    if *interface_id != device_context.interface_id {
+        *tdisp_error_code = Some(TdispErrorCode::INVALID_INTERFACE);
+        return Ok(());
+    }
+
     *tdi_state = device_context.tdi_state;
 
     *tdisp_error_code = None;
@@ -177,8 +192,9 @@ fn pci_tdisp_device_lock_interface(
     default_stream_id: u8,
     mmio_reporting_offset: u64,
     bind_p2p_address_mask: u64,
-    // OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     start_interface_nonce: &mut [u8; START_INTERFACE_NONCE_LEN],
     tdisp_error_code: &mut Option<TdispErrorCode>,
 ) -> SpdmResult {
@@ -186,11 +202,15 @@ fn pci_tdisp_device_lock_interface(
 
     let device_context = unsafe { &mut *device_context as &mut DeviceContext };
 
+    if *interface_id != device_context.interface_id {
+        *tdisp_error_code = Some(TdispErrorCode::INVALID_INTERFACE);
+        return Ok(());
+    }
+
     if device_context.tdi_state != TdiState::CONFIG_UNLOCKED {
         *tdisp_error_code = Some(TdispErrorCode::INVALID_INTERFACE_STATE);
     } else {
         *tdisp_error_code = None;
-        *interface_id = device_context.interface_id;
 
         device_context.flags = *flags;
         device_context.default_stream_id = default_stream_id;
@@ -216,13 +236,19 @@ fn pci_tdisp_device_start_interface(
     //IN
     vdm_handle: usize,
     start_interface_nonce: &[u8; START_INTERFACE_NONCE_LEN],
-    //OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     tdisp_error_code: &mut Option<TdispErrorCode>,
 ) -> SpdmResult {
     let device_context = vdm_handle as *mut DeviceContext;
 
     let device_context = unsafe { &mut *device_context as &mut DeviceContext };
+
+    if *interface_id != device_context.interface_id {
+        *tdisp_error_code = Some(TdispErrorCode::INVALID_INTERFACE);
+        return Ok(());
+    }
 
     if device_context.tdi_state != TdiState::CONFIG_LOCKED {
         *tdisp_error_code = Some(TdispErrorCode::INVALID_INTERFACE_STATE);
@@ -230,7 +256,6 @@ fn pci_tdisp_device_start_interface(
         *tdisp_error_code = Some(TdispErrorCode::INVALID_NONCE);
     } else {
         *tdisp_error_code = None;
-        *interface_id = device_context.interface_id;
 
         device_context.tdi_state = TdiState::RUN;
     }
@@ -241,20 +266,25 @@ fn pci_tdisp_device_start_interface(
 fn pci_tdisp_device_stop_interface(
     // IN
     vdm_handle: usize,
-    // OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     tdisp_error_code: &mut Option<TdispErrorCode>,
 ) -> SpdmResult {
     let device_context = vdm_handle as *mut DeviceContext;
 
     let device_context = unsafe { &mut *device_context as &mut DeviceContext };
 
+    if *interface_id != device_context.interface_id {
+        *tdisp_error_code = Some(TdispErrorCode::INVALID_INTERFACE);
+        return Ok(());
+    }
+
     if device_context.tdi_state != TdiState::RUN {
         *tdisp_error_code = Some(TdispErrorCode::INVALID_INTERFACE_STATE);
         return Ok(());
     } else {
         *tdisp_error_code = None;
-        *interface_id = device_context.interface_id;
 
         device_context.tdi_state = TdiState::CONFIG_UNLOCKED;
     }
@@ -266,20 +296,25 @@ fn pci_tdisp_device_bind_p2p_stream(
     //IN
     vdm_handle: usize,
     p2p_stream_id: u8,
-    //OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     tdisp_error_code: &mut Option<TdispErrorCode>,
 ) -> SpdmResult {
     let device_context = vdm_handle as *mut DeviceContext;
 
     let device_context = unsafe { &mut *device_context as &mut DeviceContext };
 
+    if *interface_id != device_context.interface_id {
+        *tdisp_error_code = Some(TdispErrorCode::INVALID_INTERFACE);
+        return Ok(());
+    }
+
     if device_context.tdi_state != TdiState::RUN {
         *tdisp_error_code = Some(TdispErrorCode::INVALID_INTERFACE_STATE);
         return Ok(());
     } else {
         *tdisp_error_code = None;
-        *interface_id = device_context.interface_id;
 
         device_context.p2p_stream_id = p2p_stream_id;
     }
@@ -291,13 +326,19 @@ fn pci_tdisp_device_unbind_p2p_stream(
     //IN
     vdm_handle: usize,
     p2p_stream_id: u8,
-    //OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     tdisp_error_code: &mut Option<TdispErrorCode>,
 ) -> SpdmResult {
     let device_context = vdm_handle as *mut DeviceContext;
 
     let device_context = unsafe { &mut *device_context as &mut DeviceContext };
+
+    if *interface_id != device_context.interface_id {
+        *tdisp_error_code = Some(TdispErrorCode::INVALID_INTERFACE);
+        return Ok(());
+    }
 
     if device_context.tdi_state != TdiState::RUN {
         *tdisp_error_code = Some(TdispErrorCode::INVALID_INTERFACE_STATE);
@@ -307,7 +348,6 @@ fn pci_tdisp_device_unbind_p2p_stream(
         return Ok(());
     } else {
         *tdisp_error_code = None;
-        *interface_id = device_context.interface_id;
 
         device_context.p2p_stream_id = 0;
     }
@@ -319,20 +359,25 @@ fn pci_tdisp_device_set_mmio_attribute(
     //IN
     vdm_handle: usize,
     _mmio_range: &TdispMmioRange,
-    //OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     tdisp_error_code: &mut Option<TdispErrorCode>,
 ) -> SpdmResult {
     let device_context = vdm_handle as *mut DeviceContext;
 
     let device_context = unsafe { &mut *device_context as &mut DeviceContext };
 
+    if *interface_id != device_context.interface_id {
+        *tdisp_error_code = Some(TdispErrorCode::INVALID_INTERFACE);
+        return Ok(());
+    }
+
     if device_context.tdi_state != TdiState::RUN {
         *tdisp_error_code = Some(TdispErrorCode::INVALID_INTERFACE_STATE);
         return Ok(());
     } else {
         *tdisp_error_code = None;
-        *interface_id = device_context.interface_id;
     }
 
     Ok(())
@@ -364,8 +409,9 @@ fn pci_tdisp_device_vdm_response(
 fn pci_tdisp_device_version(
     // IN
     vdm_handle: usize,
-    // OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     version_num_count: &mut u8,
     version_num_entry: &mut [TdispVersion; MAX_TDISP_VERSION_COUNT],
 ) -> SpdmResult {
@@ -373,7 +419,10 @@ fn pci_tdisp_device_version(
 
     let device_context = unsafe { &mut *device_context as &mut DeviceContext };
 
-    *interface_id = device_context.interface_id;
+    if *interface_id != device_context.interface_id {
+        return Err(SPDM_STATUS_INVALID_MSG_FIELD);
+    }
+
     *version_num_count = 1;
     version_num_entry[0] = TdispVersion {
         major_version: 1,

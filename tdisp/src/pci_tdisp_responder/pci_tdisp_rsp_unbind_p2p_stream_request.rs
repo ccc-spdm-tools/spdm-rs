@@ -31,8 +31,9 @@ pub struct PciTdispDeviceUnBindP2pStream {
         //IN
         vdm_handle: usize,
         p2p_stream_id: u8,
-        //OUT
+        // IN, OUT: the interface addressed by the request
         interface_id: &mut InterfaceId,
+        // OUT
         tdisp_error_code: &mut Option<TdispErrorCode>,
     ) -> SpdmResult,
 }
@@ -57,8 +58,9 @@ pub(crate) fn pci_tdisp_device_unbind_p2p_stream(
     //IN
     vdm_handle: usize,
     p2p_stream_id: u8,
-    //OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     tdisp_error_code: &mut Option<TdispErrorCode>,
 ) -> SpdmResult {
     (PCI_TDISP_DEVICE_UNBING_P2P_STREAM_INSTANCE
@@ -83,7 +85,7 @@ pub(crate) fn pci_tdisp_rsp_unbind_p2p_stream(
     )
     .ok_or(SPDM_STATUS_INVALID_MSG_FIELD)?;
 
-    let mut interface_id = InterfaceId::default();
+    let mut interface_id = req_un_bind_p2_pstream_request.message_header.interface_id;
     let mut tdisp_error_code = None;
 
     pci_tdisp_device_unbind_p2p_stream(
@@ -101,6 +103,7 @@ pub(crate) fn pci_tdisp_rsp_unbind_p2p_stream(
     if let Some(tdisp_error_code) = tdisp_error_code {
         let len = write_error(
             vdm_handle,
+            req_un_bind_p2_pstream_request.message_header.interface_id,
             tdisp_error_code,
             0,
             &[],

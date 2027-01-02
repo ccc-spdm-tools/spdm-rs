@@ -31,8 +31,9 @@ pub struct PciTdispDeviceSetMmioAttribute {
         //IN
         vdm_handle: usize,
         mmio_range: &TdispMmioRange,
-        //OUT
+        // IN, OUT: the interface addressed by the request
         interface_id: &mut InterfaceId,
+        // OUT
         tdisp_error_code: &mut Option<TdispErrorCode>,
     ) -> SpdmResult,
 }
@@ -57,8 +58,9 @@ pub(crate) fn pci_tdisp_device_set_mmio_attribute(
     //IN
     vdm_handle: usize,
     mmio_range: &TdispMmioRange,
-    //OUT
+    // IN, OUT
     interface_id: &mut InterfaceId,
+    // OUT
     tdisp_error_code: &mut Option<TdispErrorCode>,
 ) -> SpdmResult {
     (PCI_TDISP_DEVICE_SET_MMIO_ATTRIBUTE_INSTANCE
@@ -83,7 +85,7 @@ pub(crate) fn pci_tdisp_rsp_set_mmio_attribute(
     )
     .ok_or(SPDM_STATUS_INVALID_MSG_FIELD)?;
 
-    let mut interface_id = InterfaceId::default();
+    let mut interface_id = req_set_mmio_attribute_request.message_header.interface_id;
     let mut tdisp_error_code = None;
 
     pci_tdisp_device_set_mmio_attribute(
@@ -101,6 +103,7 @@ pub(crate) fn pci_tdisp_rsp_set_mmio_attribute(
     if let Some(tdisp_error_code) = tdisp_error_code {
         let len = write_error(
             vdm_handle,
+            req_set_mmio_attribute_request.message_header.interface_id,
             tdisp_error_code,
             0,
             &[],
