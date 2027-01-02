@@ -44,6 +44,8 @@ fn new_context_with_session(with_data_secret: bool) -> ResponderContext {
 
     context.common.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion12;
     context.common.negotiate_info.base_hash_sel = SpdmBaseHashAlgo::TPM_ALG_SHA_384;
+    context.common.negotiate_info.req_capabilities_sel |= SpdmRequestCapabilityFlags::KEY_UPD_CAP;
+    context.common.negotiate_info.rsp_capabilities_sel |= SpdmResponseCapabilityFlags::KEY_UPD_CAP;
     context.common.session = gen_array_clone(SpdmSession::new(), 4);
     let session = &mut context.common.session[0];
     session.setup(SESSION_ID).unwrap();

@@ -46,6 +46,7 @@ async fn fuzz_handle_spdm_challenge(data: Arc<Vec<u8>>) {
         ];
         context.common.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion12;
         context.common.negotiate_info.base_hash_sel = SpdmBaseHashAlgo::TPM_ALG_SHA_384;
+        context.common.negotiate_info.rsp_capabilities_sel |= SpdmResponseCapabilityFlags::CHAL_CAP;
         context.common.negotiate_info.base_asym_sel = SpdmBaseAsymAlgo::TPM_ALG_ECDSA_ECC_NIST_P384;
         context
             .common
@@ -88,6 +89,7 @@ async fn fuzz_handle_spdm_challenge(data: Arc<Vec<u8>>) {
         ];
         context.common.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion12;
         context.common.negotiate_info.base_hash_sel = SpdmBaseHashAlgo::TPM_ALG_SHA_384;
+        context.common.negotiate_info.rsp_capabilities_sel |= SpdmResponseCapabilityFlags::CHAL_CAP;
         context.common.negotiate_info.base_asym_sel = SpdmBaseAsymAlgo::TPM_ALG_ECDSA_ECC_NIST_P384;
         context.common.negotiate_info.rsp_capabilities_sel |=
             SpdmResponseCapabilityFlags::MEAS_CAP_SIG

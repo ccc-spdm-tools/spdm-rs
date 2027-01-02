@@ -56,6 +56,8 @@ fn test_case0_send_receive_spdm_digest() {
             None,
         ];
         responder.common.negotiate_info.base_hash_sel = SpdmBaseHashAlgo::TPM_ALG_SHA_384;
+        responder.common.negotiate_info.rsp_capabilities_sel |=
+            SpdmResponseCapabilityFlags::CERT_CAP;
 
         #[cfg(feature = "chunk-cap")]
         {

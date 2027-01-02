@@ -37,6 +37,8 @@ async fn fuzz_handle_spdm_measurement(data: Arc<Vec<u8>>) {
         );
         context.common.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion12;
         context.common.negotiate_info.base_hash_sel = SpdmBaseHashAlgo::TPM_ALG_SHA_384;
+        context.common.negotiate_info.rsp_capabilities_sel |=
+            SpdmResponseCapabilityFlags::MEAS_CAP_SIG;
         context.common.negotiate_info.base_asym_sel = SpdmBaseAsymAlgo::TPM_ALG_ECDSA_ECC_NIST_P384;
         context.common.negotiate_info.measurement_hash_sel =
             SpdmMeasurementHashAlgo::TPM_ALG_SHA_384;
@@ -83,6 +85,8 @@ async fn fuzz_handle_spdm_measurement(data: Arc<Vec<u8>>) {
         );
         context.common.negotiate_info.spdm_version_sel = SpdmVersion::SpdmVersion12;
         context.common.negotiate_info.base_hash_sel = SpdmBaseHashAlgo::TPM_ALG_SHA_384;
+        context.common.negotiate_info.rsp_capabilities_sel |=
+            SpdmResponseCapabilityFlags::MEAS_CAP_SIG;
         context.common.negotiate_info.base_asym_sel = SpdmBaseAsymAlgo::TPM_ALG_ECDSA_ECC_NIST_P384;
         context.common.negotiate_info.measurement_hash_sel =
             SpdmMeasurementHashAlgo::TPM_ALG_SHA_384;

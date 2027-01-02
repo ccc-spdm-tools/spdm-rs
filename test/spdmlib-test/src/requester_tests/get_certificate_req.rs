@@ -48,6 +48,8 @@ fn test_case0_send_receive_spdm_certificate() {
 
         responder.common.reset_runtime_info();
         responder.common.negotiate_info.base_hash_sel = SpdmBaseHashAlgo::TPM_ALG_SHA_384;
+        responder.common.negotiate_info.rsp_capabilities_sel |=
+            SpdmResponseCapabilityFlags::CERT_CAP;
         responder.common.negotiate_info.base_asym_sel = algo::base_asym_algo();
         #[cfg(feature = "chunk-cap")]
         {
